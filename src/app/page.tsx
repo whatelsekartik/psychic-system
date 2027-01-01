@@ -653,21 +653,23 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
   /* ---------------- render ---------------- */
   return (
     <div className={cn("editorial-workspace min-h-dvh bg-canvas",!motion&&"motion-off")}>
-      <div className="studio-topbar sticky top-0 z-30 border-b border-[#333] bg-rail text-white">
-        <div className="mx-auto flex max-w-[1450px] flex-wrap items-center gap-3 px-4 py-3 sm:px-7 lg:px-9">
-          <button onClick={()=>setView("Overview")} aria-label="BriefReady overview" className="group flex shrink-0 items-center gap-2 text-left">
+      <div className="studio-topbar sticky top-0 z-40">
+        <nav className="studio-island" aria-label="Project toolbar">
+          <button onClick={()=>setView("Overview")} aria-label="BriefReady overview" className="studio-island-brand group flex shrink-0 items-center gap-2 text-left">
             <span className="brand-mascot grid size-9 place-items-center overflow-visible"><Mascot mood={mood} className="!size-9"/></span><span className="text-xl sm:text-[23px]"><Wordmark/></span>
           </button>
-          <div className="order-3 flex w-full min-w-0 flex-1 items-center gap-2 sm:order-none sm:ml-4 sm:w-auto">
-            <label className="min-w-0"><span className="sr-only">Active project</span><select aria-label="Active project" className="max-w-[210px] truncate rounded-md border border-[#494746] bg-[#272726] px-2.5 py-2 text-[13px] font-medium text-[#f5f2ea]" value={project.id} disabled={busy!==null} onChange={e=>onProject(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-            <button title="New project" aria-label="New project" disabled={busy!==null} onClick={onCreate} className="grid size-9 shrink-0 place-items-center rounded-md border border-[#494746] text-white hover:bg-[#373635] disabled:opacity-40"><Plus size={16}/></button>
-            <span className="ml-1 truncate text-xs font-medium text-[#c5c0b9] sm:ml-2"><ChevronRight className="mr-1 inline" size={13}/>{view}</span>
+          <div className="studio-island-context">
+            <label className="studio-island-project"><span className="sr-only">Active project</span><select aria-label="Active project" value={project.id} disabled={busy!==null} onChange={e=>onProject(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+            <button title="New project" aria-label="New project" disabled={busy!==null} onClick={onCreate} className="studio-island-icon"><Plus size={16}/></button>
+            <ChevronRight size={14} className="studio-island-chevron" aria-hidden/>
+            <span className="studio-island-location" title={view}><span aria-hidden className="studio-location-dot"/><span key={view} className="studio-location-name">{view}</span></span>
           </div>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <button aria-label="Command palette" onClick={()=>{setPalette(true);setQuery("")}} className="grid size-9 place-items-center rounded-md border border-[#494746] text-[#f5f2ea] hover:bg-[#373635]"><Command size={16}/></button>
-            <button type="button" aria-label="Open menu" aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="studio-menu" onClick={()=>setMenuOpen(true)} className="studio-menu-trigger flex items-center gap-2 rounded-md bg-brand px-3 py-2 text-[13px] font-semibold text-ink"><span>Menu</span><Menu size={19} strokeWidth={2}/></button>
+          <div className="studio-island-actions">
+            <span className="studio-island-live" data-busy={!!busy} title={busy?"Processing":savedAt?"Saved locally":"Stored in this browser"}><span aria-hidden/>{busy?"Working":savedAt?"Saved":"Local"}</span>
+            <button title="Command palette" aria-label="Command palette" onClick={()=>{setPalette(true);setQuery("")}} className="studio-island-icon"><Command size={17}/></button>
+            <button type="button" aria-label="Open menu" aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="studio-menu" onClick={()=>setMenuOpen(true)} className="studio-menu-trigger"><span>Menu</span><Menu size={19} strokeWidth={2}/></button>
           </div>
-        </div>
+        </nav>
       </div>
       <div className="min-w-0 px-4 pb-8 sm:px-7 xl:px-9">
         <div className="mx-auto max-w-[1370px]">
@@ -680,7 +682,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
             <div className="flex flex-wrap items-center gap-2">
               {busy&&<span className="flex items-center gap-1.5"><span className="brand-mascot"><Mascot mood={mood} className="!size-10"/></span><span className="text-xs text-mute" role="status">{busy==="extract"?"Analyzing…":"Reading reply…"}</span></span>}
               <div role="status" className={cn("flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium",verdict.status==="Ready to quote"?"bg-green-tint text-[#33573b]":verdict.status==="Not started"?"bg-cream text-mute":"bg-yellow-tint text-[#80501f]")} title={verdict.reasons.join("; ")}><span className="size-2 rounded-full bg-current" aria-hidden/>{verdict.status}</div>
-              <details className="workspace-menu relative z-30" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false}}><summary aria-label="Project actions" className="flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-2 text-xs font-medium"><MoreHorizontal size={16}/> Actions</summary><div className="absolute right-0 top-10 grid min-w-48 gap-1 rounded-lg border border-line bg-white p-2 shadow-lg"><Btn disabled={busy!==null} onClick={loadSample}>Load sample: Bakery</Btn><Btn onClick={onRename}>Rename project</Btn><Btn disabled={busy!==null} onClick={clearAll}><Trash2 size={14}/> Clear workspace</Btn><Btn onClick={()=>setMotion(v=>!v)}>Motion {motion?"on":"off"}</Btn><Btn onClick={()=>setHelpOpen(true)}>Shortcuts</Btn><Btn onClick={runTests}>Self-test</Btn></div></details>
+              <details className="workspace-menu relative z-30" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false}}><summary aria-label="Project actions" className="flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-2 text-xs font-medium"><MoreHorizontal size={16}/> Actions</summary><div className="studio-glass-popover absolute right-0 top-10 grid min-w-48 gap-1 rounded-xl border border-line p-2 shadow-lg"><Btn disabled={busy!==null} onClick={loadSample}>Load sample: Bakery</Btn><Btn onClick={onRename}>Rename project</Btn><Btn disabled={busy!==null} onClick={clearAll}><Trash2 size={14}/> Clear workspace</Btn><Btn onClick={()=>setMotion(v=>!v)}>Motion {motion?"on":"off"}</Btn><Btn onClick={()=>setHelpOpen(true)}>Shortcuts</Btn><Btn onClick={runTests}>Self-test</Btn></div></details>
             </div>
           </header>
           <div className="mb-5 mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -693,7 +695,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
           </div>
         {stale && <p role="alert" className="rounded-lg border border-line bg-yellow px-3 py-2 text-sm font-bold">Request changed. Re-analyze before applying replies or locking a scope.</p>}
         {/* ============ ACTION BAR ============ */}
-        {view==="Brief"&&<footer className="mb-4 rounded-lg border border-line bg-white">
+        {view==="Brief"&&<footer className="studio-glass-toolbar mb-4 rounded-xl border border-line">
           {scopeOpen ? (
             <section className="thin-scroll max-h-[25vh] overflow-auto border-b border-line bg-cream p-4">
               <div className="flex items-center justify-between"><h2 className="font-extrabold">Scope baseline {baseline ? `v${baseline.version}` : "not locked"}</h2><button onClick={() => setScopeOpen(false)} aria-label="Close scope panel"><X size={18}/></button></div>
