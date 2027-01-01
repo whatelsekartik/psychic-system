@@ -32,7 +32,7 @@ export function SelfTestPanel({
   );
 
   return (
-    <div className="animate-pop thin-scroll max-h-[26vh] overflow-y-auto border-b-[3px] border-ink bg-cream px-4 py-3 sm:px-5">
+    <div className="animate-pop thin-scroll max-h-[26vh] overflow-y-auto border-b border-line bg-cream px-4 py-3 sm:px-5">
       <div className="flex flex-wrap items-center gap-2.5">
         <span className="brut-xs flex size-9 items-center justify-center rounded-lg bg-green">
           <FlaskConical size={16} strokeWidth={2.8} />
@@ -82,13 +82,13 @@ export function SelfTestPanel({
                   key={c.name}
                   style={{ animationDelay: `${gi * 60 + i * 35}ms` }}
                   className={cn(
-                    "animate-slam-right flex items-start gap-2 rounded-lg border-2 px-2.5 py-1.5",
-                    c.passed ? "border-ink/25 bg-green-tint" : "border-ink bg-red text-cream",
+                    "animate-slam-right flex items-start gap-2 rounded-lg border px-2.5 py-1.5",
+                    c.passed ? "border-line/25 bg-green-tint" : "border-line bg-red text-cream",
                   )}
                 >
                   <span
                     className={cn(
-                      "mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-full border-2 border-ink",
+                      "mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-full border border-line",
                       c.passed ? "bg-green" : "bg-cream",
                     )}
                     aria-hidden

@@ -48,3 +48,13 @@ CI runs tests, lint and build without DATABASE_URL or AI keys. The test suite co
 - **Delivery:** editable acceptance criteria, manual evidence notes and pass/fail decisions. Recording delivery requires a locked version, returned approval, no draft/review change orders, no unresolved scope changes, and evidence for every passed item. When a new version is locked, criteria are reset to pending for re-verification.
 
 Animations default on with a persistent toggle and reduced-motion support. The original source/brief experience remains under **Brief**.
+
+## Editorial workspace
+
+The sidebar keeps project navigation in one place. Each section uses normal page scrolling, the quote-readiness summary stays compact, and brief exports/history are available on demand. Motion defaults on (subtle reveals, evidence highlights, feedback) with a preserved toggle and reduced-motion support.
+
+- Quote readiness distinguishes evidence from commercial agreement: approximate budgets, flexible deadlines and unbounded revisions require a specific decision. Visual minimalism alone never implies a one-page constraint. Explicit page-count trade-offs retain both source quotes.
+- Reply extraction can address the specific conflict ID. A decision is recorded only with a decisive, verbatim, topic-related client quote; ambiguous replies remain open. The decision shows its source and is added to the brief. Manual reopen/resolve decisions remain explicit local records.
+- Scope DNA groups deliverables, implementation, and commercial terms; links stay suggestions until confirmed. Argument Lab uses contextual, non-invented discussion prompts. It does not estimate costs or deadlines.
+- Client Room return links encode a response in the URL fragment. Opening or pasting one prefills the original workspace's review import; import is explicit and validated against the original packet. For large responses use a file. There is no live server sync, authenticated signature, or automatic send. Links/packets are readable, so share privately.
+- Existing project storage is compatible; unsupported legacy auto-generated open visual-style conflicts are removed from the working draft while resolved history and locked baselines remain intact. Previously auto-confirmed commercial risks are reopened for review. Export important records before clearing browser data.

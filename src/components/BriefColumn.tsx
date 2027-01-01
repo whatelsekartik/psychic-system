@@ -56,9 +56,9 @@ const TYPE_EMOJI: Record<PointType, string> = {
 
 /** Flat tints for the card body; border style repeats the meaning. */
 const CARD_TONE: Record<GapLabel, string> = {
-  Confirmed: "bg-green-tint",
-  Unclear: "bg-yellow-tint border-dashed",
-  Missing: "bg-pink-tint border-dotted",
+  Confirmed: "bg-white",
+  Unclear: "bg-white border-l-[#b18d50]",
+  Missing: "bg-white border-l-[#bd7769]",
 };
 
 const LABEL_SOLID: Record<GapLabel, string> = {
@@ -100,7 +100,7 @@ function AutoTextarea({
         spellCheck={false}
         onChange={(e) => onChange(e.target.value)}
         onClick={(e) => e.stopPropagation()}
-        className="-ml-2 block w-[calc(100%+0.5rem)] resize-none overflow-hidden rounded-lg border-[2.5px] border-transparent bg-transparent px-2 py-1 pr-9 text-[19px] font-extrabold leading-snug tracking-tight outline-none transition-colors hover:border-ink hover:bg-white focus:border-ink focus:bg-white focus:shadow-[3px_3px_0_0_var(--color-ink)]"
+        className="-ml-2 block w-[calc(100%+0.5rem)] resize-none overflow-hidden rounded-lg border border-transparent bg-transparent px-2 py-1 pr-9 text-[16px] font-semibold leading-snug tracking-tight outline-none transition-colors hover:border-line hover:bg-white focus:border-line focus:bg-white shadow-none"
       />
       <Pencil
         size={14}
@@ -140,13 +140,13 @@ function PointCard({
       onClick={() => onSelect(point.id)}
       style={{ animationDelay: `${Math.min(index, 8) * 70}ms` }}
       className={cn(
-        "brut-sm card-focus lift animate-pop-rot relative cursor-pointer rounded-2xl p-4",
+        "brut-sm card-focus lift animate-pop-rot relative cursor-pointer rounded-xl p-4",
         CARD_TONE[point.label],
         active
-          ? "-translate-y-1 rotate-0 shadow-[8px_8px_0_0_var(--color-blue)]"
+          ? "-translate-y-1  shadow-none"
           : index % 2 === 0
-            ? "-rotate-[0.4deg]"
-            : "rotate-[0.4deg]",
+            ? ""
+            : "",
       )}
     >
       {/* meta row */}
@@ -195,7 +195,7 @@ function PointCard({
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => onUpdate(point.id, { label: e.target.value as GapLabel })}
             className={cn(
-              "cursor-pointer appearance-none rounded-lg border-[2.5px] border-ink py-1.5 pl-3 pr-8 font-mono text-[11.5px] font-bold uppercase shadow-[2px_2px_0_0_var(--color-ink)] outline-none transition-transform hover:-rotate-3 focus-visible:-rotate-3",
+              "cursor-pointer appearance-none rounded-lg border border-line py-1.5 pl-3 pr-8 font-mono text-[11.5px] font-bold uppercase shadow-none outline-none transition-transform  ",
               LABEL_SOLID[point.label],
             )}
           >
@@ -223,7 +223,7 @@ function PointCard({
 
       {/* verbatim quote */}
       {point.quote ? (
-        <div className={cn("brut-xs mt-3 rounded-xl bg-white px-3 py-2", downgraded && "border-dashed")}>
+        <div className={cn("mt-3 rounded-md border-l-2 border-line bg-cream px-3 py-2", downgraded && "border-dashed")}>
           <p
             className={cn(
               "font-mono text-[12.5px] leading-[1.6]",
@@ -237,18 +237,19 @@ function PointCard({
               ? `found at chars ${point.quoteSpan?.start}–${point.quoteSpan?.end} · ${point.quoteSource} text`
               : (point.verificationNote ?? "unverified")}
           </p>
+          {point.verification==="verified"&&point.verificationNote&&<p className="mt-2 text-xs font-medium text-[#85532b]">{point.verificationNote}</p>}
         </div>
       ) : point.verificationNote ? (
-        <p className="mt-3 rounded-lg border-2 border-ink bg-red px-3 py-1.5 font-mono text-[11.5px] font-bold uppercase">
+        <p className="mt-3 rounded-lg border border-line bg-red px-3 py-1.5 font-mono text-[11.5px] font-bold uppercase">
           {point.verificationNote}
         </p>
       ) : null}
 
       {/* the question to ask (speech bubble) */}
       {point.question && point.label !== "Confirmed" ? (
-        <div className="relative mt-4 flex gap-2.5 rounded-xl border-[2.5px] border-ink bg-white p-3">
-          <span className="absolute -top-[8px] left-7 size-3.5 rotate-45 border-l-[2.5px] border-t-[2.5px] border-ink bg-white" />
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-blue text-white">
+        <div className="relative mt-4 flex gap-2.5 rounded-xl border border-line bg-white p-3">
+          <span className="absolute -top-[8px] left-7 size-3.5  border-l border-t border-line bg-white" />
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-blue text-white">
             <MessageCircle size={15} strokeWidth={2.8} />
           </span>
           <div className="min-w-0">
@@ -307,7 +308,7 @@ function Group({
         </span>
         <span
           className={cn(
-            "h-0 flex-1 border-t-[3px] border-ink",
+            "h-0 flex-1 border-t border-line",
             style === "dash" && "border-dashed",
             style === "dot" && "border-dotted",
           )}
@@ -316,13 +317,13 @@ function Group({
         <span className="hidden font-mono text-[11px] font-bold uppercase text-mute sm:inline">
           {hint}
         </span>
-        <span className="grid size-8 place-items-center rounded-full border-[2.5px] border-ink bg-white font-mono text-[13px] font-bold">
+        <span className="grid size-8 place-items-center rounded-full border border-line bg-white font-mono text-[13px] font-bold">
           {points.length}
         </span>
       </div>
 
       {points.length === 0 ? (
-        <p className="mt-3 rounded-xl border-[2.5px] border-dashed border-ink bg-cream px-4 py-3 text-[14px] font-semibold text-mute">
+        <p className="mt-3 rounded-xl border border-dashed border-line bg-cream px-4 py-3 text-[14px] font-semibold text-mute">
           {label === "Confirmed"
             ? "Nothing confirmed yet — a point only confirms when its quote is found verbatim in the client's own words."
             : label === "Unclear"
@@ -388,7 +389,7 @@ function ConflictCard({
       <div className="flex items-center gap-2">
         <span
           className={cn(
-            "flex size-7 items-center justify-center rounded-md border-2 border-ink font-display text-[13px]",
+            "flex size-7 items-center justify-center rounded-md border border-line font-display text-[13px]",
             which === "A" ? "bg-blue text-white" : "bg-orange text-ink",
           )}
         >
@@ -405,18 +406,18 @@ function ConflictCard({
   return (
     <article
       style={{ animationDelay: `${Math.min(index, 6) * 80}ms` }}
-      className="brut animate-pop-rot relative overflow-hidden rounded-2xl bg-white"
+      className="brut animate-pop-rot relative overflow-hidden rounded-xl bg-white"
     >
       <header
         className={cn(
-          "flex items-center gap-2 border-b-[3px] border-ink px-4 py-2.5",
+          "flex items-center gap-2 border-b border-line px-4 py-2.5",
           conflict.resolved ? SOLID.green : SOLID.pink,
         )}
       >
         <Zap size={16} strokeWidth={3} aria-hidden />
         <span className="font-display text-[13px] uppercase">Conflict {index + 1}</span>
         <Chip tone="white" className="ml-auto">
-          {conflict.resolved ? "✓ resolved" : "open"}
+          {conflict.resolved ? "✓ resolved" : "needs decision"}
         </Chip>
       </header>
 
@@ -426,14 +427,14 @@ function ConflictCard({
         <div className="relative mt-4 grid gap-y-12 sm:grid-cols-2 sm:gap-x-12 sm:gap-y-0">
           {side("A", conflict.sideA.quote, conflict.sideA.span)}
           {side("B", conflict.sideB.quote, conflict.sideB.span)}
-          <span className="animate-spin-wobble pointer-events-none absolute left-1/2 top-1/2 z-10 grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-[3px] border-ink bg-yellow font-display text-[13px] uppercase shadow-[3px_3px_0_0_var(--color-ink)]">
+          <span className="pointer-events-none absolute left-1/2 top-1/2 z-10 grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-line bg-yellow font-display text-[13px] uppercase shadow-none">
             vs
           </span>
         </div>
 
-        <div className="relative mt-5 flex gap-2.5 rounded-xl border-[2.5px] border-ink bg-cream p-3">
-          <span className="absolute -top-[8px] left-7 size-3.5 rotate-45 border-l-[2.5px] border-t-[2.5px] border-ink bg-cream" />
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-blue text-white">
+        <div className="relative mt-5 flex gap-2.5 rounded-xl border border-line bg-cream p-3">
+          <span className="absolute -top-[8px] left-7 size-3.5  border-l border-t border-line bg-cream" />
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-blue text-white">
             <MessageCircle size={15} strokeWidth={2.8} />
           </span>
           <div className="min-w-0">
@@ -446,6 +447,7 @@ function ConflictCard({
           </div>
         </div>
 
+        {conflict.resolved&&<div className="mt-4 rounded-md border border-line bg-green-tint p-3 text-sm"><strong>{conflict.resolution?"Client reply evidence":"Operator marked resolved"}</strong>{conflict.resolution&&<blockquote className="mt-1">“{conflict.resolution.quote}”</blockquote>}<p className="mt-1 text-xs text-mute">Review the decision before locking scope.</p></div>}
         <div className="mt-4 flex flex-wrap gap-2.5">
           <Btn tone={conflict.resolved ? "white" : "green"} onClick={() => onResolve(conflict.id)}>
             <Check size={15} strokeWidth={3.5} />
@@ -471,7 +473,7 @@ function ConflictCard({
       </div>
 
       {conflict.resolved ? (
-        <span className="animate-stamp pointer-events-none absolute right-5 top-16 rounded-lg border-[4px] border-ink bg-green px-3 py-1 font-display text-[20px] uppercase shadow-[4px_4px_0_0_var(--color-ink)]">
+        <span className="animate-pop-rot pointer-events-none hidden rounded-lg border border-line bg-green px-3 py-1 font-display text-[20px] uppercase shadow-none">
           Resolved
         </span>
       ) : null}
@@ -481,11 +483,11 @@ function ConflictCard({
 
 function EmptyState({ emoji, title, body }: { emoji: string; title: string; body: string }) {
   return (
-    <div className="animate-pop-rot mt-5 rounded-2xl border-[3px] border-dashed border-ink bg-cream px-5 py-9 text-center">
-      <div className="animate-float-slow text-[48px] leading-none" aria-hidden>
+    <div className="animate-pop-rot mt-5 rounded-xl border border-dashed border-line bg-cream px-5 py-9 text-center">
+      <div className="animate-float-slow text-[28px] leading-none" aria-hidden>
         {emoji}
       </div>
-      <p className="mt-3 font-display text-[22px] uppercase leading-tight">{title}</p>
+      <p className="mt-3 font-display text-[19px] leading-tight">{title}</p>
       <p className="mx-auto mt-2 max-w-sm text-[14.5px] font-semibold text-mute">{body}</p>
     </div>
   );
@@ -527,11 +529,11 @@ export default function BriefColumn({
   const visible = showAll ? ranked : ranked.slice(0, 5);
 
   return (
-    <section className="brut shadow-lime animate-slam-right flex flex-col overflow-hidden rounded-[22px] bg-white lg:h-full lg:min-h-0">
+    <section className="brut animate-slam-right flex flex-col overflow-hidden rounded-xl bg-white">
       <div
         role="tablist"
         aria-label="Brief panels"
-        className="thin-scroll grid shrink-0 grid-cols-2 gap-2 border-b-[3px] border-ink bg-cream p-2.5 sm:flex sm:overflow-x-auto lg:grid lg:overflow-visible xl:flex xl:overflow-x-auto"
+        className="grid shrink-0 min-w-0 grid-cols-2 gap-1 border-b border-line bg-cream p-2.5 md:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4"
       >
         <TabPill
           active={tab === "brief"}
@@ -579,7 +581,7 @@ export default function BriefColumn({
         id="panel-brief"
         role="tabpanel"
         aria-label={`${tab} panel`}
-        className="thin-scroll flex-1 p-4 sm:p-5 lg:min-h-0 lg:overflow-y-auto"
+        className="thin-scroll flex-1 p-4 sm:p-5"
       >
         {/* ---------------- A. Brief review ---------------- */}
         {tab === "brief" ? (
@@ -599,16 +601,6 @@ export default function BriefColumn({
             ) : (
               <>
                 <Group
-                  label="Confirmed"
-                  hint="grounded in the source"
-                  style="solid"
-                  points={confirmed}
-                  activePointId={activePointId}
-                  onHoverPoint={onHoverPoint}
-                  onSelectPoint={onSelectPoint}
-                  onUpdatePoint={onUpdatePoint}
-                />
-                <Group
                   label="Unclear"
                   hint="needs a decision"
                   style="dash"
@@ -623,6 +615,16 @@ export default function BriefColumn({
                   hint="not in the brief"
                   style="dot"
                   points={missing}
+                  activePointId={activePointId}
+                  onHoverPoint={onHoverPoint}
+                  onSelectPoint={onSelectPoint}
+                  onUpdatePoint={onUpdatePoint}
+                />
+                <Group
+                  label="Confirmed"
+                  hint="grounded in the source"
+                  style="solid"
+                  points={confirmed}
                   activePointId={activePointId}
                   onHoverPoint={onHoverPoint}
                   onSelectPoint={onSelectPoint}
@@ -646,7 +648,7 @@ export default function BriefColumn({
               <EmptyState
                 emoji="🕊️"
                 title="No clashes on file"
-                body="The engine scans for contradictions — simplicity against commerce, deadlines against missing assets — and pairs both verbatim quotes here."
+                body="No evidence-backed trade-offs were detected. Visual minimalism alone does not conflict with advanced functionality. Review scope and commercial terms before quoting."
               />
             ) : (
               <div className="mt-5 space-y-6">
@@ -675,7 +677,7 @@ export default function BriefColumn({
               tone="green"
             />
 
-            <div className="brut-sm mt-5 rounded-2xl bg-lilac-tint p-4">
+            <div className="brut-sm mt-5 rounded-xl bg-lilac-tint p-4">
               <div className="flex items-end justify-between gap-3">
                 <p className="font-display text-[52px] leading-[0.9]">{shownPct}%</p>
                 <p className="pb-1 text-right text-[14px] font-extrabold">
@@ -690,10 +692,10 @@ export default function BriefColumn({
                           : "Tick things off as you scope them"}
                 </p>
               </div>
-              <div className="relative mt-5 h-9 rounded-full border-[3px] border-ink bg-white">
+              <div className="relative mt-5 h-9 rounded-full border border-line bg-white">
                 <div
                   className={cn(
-                    "h-full rounded-full border-r-[3px] border-ink bg-blue transition-[width] duration-700 ease-[cubic-bezier(0.34,1.56,0.64,1)]",
+                    "h-full rounded-full border-r border-line bg-blue transition-[width] duration-700 ease-[cubic-bezier(0.34,1.56,0.64,1)]",
                     pct > 0 && pct < 100 && "stripes",
                     pct === 0 && "border-r-0",
                   )}
@@ -735,13 +737,13 @@ export default function BriefColumn({
                           "brut-xs lift press relative flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left",
                           i % 2 === 0 ? "animate-slam-left" : "animate-slam-right",
                           isDone ? "bg-green" : "bg-white",
-                          activePointId === p.id && "shadow-[5px_5px_0_0_var(--color-blue)]",
+                          activePointId === p.id && "shadow-none",
                         )}
                       >
-                        <span className="relative flex size-8 shrink-0 items-center justify-center rounded-lg border-[3px] border-ink bg-white">
+                        <span className="relative flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-white">
                           {isDone ? (
                             <>
-                              <span className="ripple pointer-events-none absolute inset-0 rounded-lg border-[3px] border-ink" />
+                              <span className="ripple pointer-events-none absolute inset-0 rounded-lg border border-line" />
                               <svg viewBox="0 0 24 24" className="size-5" aria-hidden>
                                 <path
                                   className="draw"
@@ -823,7 +825,7 @@ export default function BriefColumn({
                       <article
                         style={{ animationDelay: `${Math.min(i, 8) * 80}ms` }}
                         className={cn(
-                          "brut-sm lift flex gap-3.5 rounded-2xl p-3.5",
+                          "brut-sm lift flex gap-3.5 rounded-xl p-3.5",
                           i % 2 === 0 ? "animate-slam-left" : "animate-slam-right",
                           q.priority === 1
                             ? "bg-pink-tint"

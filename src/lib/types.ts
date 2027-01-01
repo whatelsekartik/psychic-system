@@ -88,6 +88,7 @@ export const ConflictItemSchema = z.object({
   sideB: ConflictSideSchema,
   resolutionQuestion: z.string(),
   resolved: z.boolean().default(false),
+  resolution: z.object({ quote: z.string(), span: QuoteSpanSchema, sourceId: z.string().nullable() }).optional(),
 });
 export type ConflictItem = z.infer<typeof ConflictItemSchema>;
 

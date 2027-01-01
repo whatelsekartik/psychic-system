@@ -12,7 +12,7 @@
  *  - genuinely new, verbatim statements in the reply are appended
  *  - every change is recorded as a Before → After changelog entry
  */
-import { findQuoteSpan, hasNegationRisk, concreteStatement, detectHeuristicConflicts, mergeConflicts } from "./engine";
+import { findQuoteSpan, hasNegationRisk, concreteStatement, detectHeuristicConflicts, mergeConflicts, currentConflicts } from "./engine";
 import type {
   Brief,
   BriefPoint,
@@ -79,6 +79,7 @@ export function applyClientReply(
   sourceId: string | null = null,
 ): PatchResult {
   const brief: Brief = cloneBrief(currentBrief);
+  brief.conflicts=currentConflicts(brief.conflicts);
   const changelog: ChangeLogEntry[] = [];
 
   let upgraded = 0;
@@ -102,7 +103,7 @@ export function applyClientReply(
   for (const point of openPoints) {
     const ownKeywords = keywordsOf(`${point.text} ${point.question?.text ?? ""}`);
     const candidates = newExtractedPoints.filter(candidate => {
-      if (adopted.has(candidate.id) || candidate.type !== point.type || candidate.label !== "Confirmed" ||
+      if (candidate.id.startsWith("conflict:") || adopted.has(candidate.id) || candidate.type !== point.type || candidate.label !== "Confirmed" ||
           !candidate.quote || !concreteStatement(candidate.type, candidate.quote) || !findQuoteSpan(replyText, candidate.quote)) return false;
       const overlap = overlapCount(keywordsOf(candidate.quote), ownKeywords);
       return ["budget", "date"].includes(point.type) || overlap >= 1;
@@ -164,7 +165,7 @@ export function applyClientReply(
 
   // Brand new, verbatim statements from the reply that no open point covered.
   for (const candidate of newExtractedPoints) {
-    if (candidate.label !== "Confirmed" || !candidate.quote || adopted.has(candidate.id)) {
+    if (candidate.id.startsWith("conflict:") || candidate.label !== "Confirmed" || !candidate.quote || adopted.has(candidate.id)) {
       continue;
     }
     const span = findQuoteSpan(replyText, candidate.quote);
@@ -186,8 +187,29 @@ export function applyClientReply(
     added += 1;
   }
 
+  // The model must address the specific conflict ID with a verbatim, decisive
+  // statement. Verify the quoted source and require topic overlap before
+  // recording; generic affirmations and unsupported model claims stay open.
+  for (const conflict of brief.conflicts.filter(c=>!c.resolved)) {
+    const topic=keywordsOf(conflict.sideA.quote+" "+conflict.sideB.quote+" "+conflict.resolutionQuestion);
+    const explicit=(quote:string)=>!quote.includes("?") &&
+      /\b(?:priorit(?:y|ize|ise)|prefer|instead|allow(?:ed)?|fine|agree(?:d)?|must|will|shall|can be|may be|do not need|does not need|no need|fixed|keep)\b/i.test(quote) &&
+      overlapCount(keywordsOf(quote),topic)>=1;
+    const candidate=newExtractedPoints.find(p=>p.id==="conflict:"+conflict.id&&p.label==="Confirmed"&&p.quote&&explicit(p.quote));
+    if(!candidate?.quote)continue;
+    const span=findQuoteSpan(replyText,candidate.quote);
+    if(!span)continue;
+    const quote=replyText.slice(span.start,span.end);
+    conflict.resolved=true;
+    conflict.resolution={quote,span,sourceId};
+    const decision=makePoint({id:uid("decision"),type:"constraint",text:quote,label:"Confirmed",quote,quoteSpan:span,sourceId,quoteSource:"reply",verification:"verified"});
+    if(!brief.points.some(p=>p.quote===quote&&p.quoteSource==="reply")){brief.points.push(decision);added++;}
+    changelog.push({id:uid("chg"),pointId:decision.id,title:"Scope decision · "+shorten(conflict.summary),field:"conflict",before:"open",after:quote});
+    resolved++;
+  }
+
   // Preserve resolved decisions and surface new tensions from changed scope.
-  const detected = detectHeuristicConflicts(originalText, brief.points);
+  const detected = detectHeuristicConflicts(originalText, brief.points.filter(p=>p.quoteSource==="client"));
   brief.conflicts = mergeConflicts(brief.conflicts, detected);
   return { brief, changelog, upgraded, added, resolved };
 }

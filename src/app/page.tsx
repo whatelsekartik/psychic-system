@@ -5,9 +5,8 @@ import {
   Check,
   Copy,
   Download,
-  HardDrive,
   History,
-  Trash2,
+  Trash2, LayoutDashboard, FileText, Network, MessagesSquare, Users, Clock3, ListChecks, Plus, Command, MoreHorizontal, ChevronRight, CloudOff,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -15,19 +14,15 @@ import BriefColumn from "@/components/BriefColumn";
 import { SelfTestPanel } from "@/components/SelfTestPanel";
 import { ShortcutsOverlay } from "@/components/Shortcuts";
 import {
-  Backdrop,
-  ClickSparks,
   ConfettiBurst,
   Mascot,
-  Ticker,
-  Wordmark,
   type Mood,
 } from "@/components/fx";
 import SourceColumn from "@/components/SourceColumn";
 import NegotiationStudio, { type StudioView } from "@/components/NegotiationStudio";
 import { emptyNegotiation, NegotiationSchema, StageSchema, event, type Negotiation } from "@/lib/negotiation";
 import { Btn, cn, type ReplyMeta, type SourceMeta } from "@/components/ui";
-import { rankQuestions } from "@/lib/engine";
+import { rankQuestions, commercialRisk, currentConflicts } from "@/lib/engine";
 import { BaselineSchema, SourceRecordSchema, compareScope, proposalDraft, quoteVerdict, type ScopeBaseline, type SourceRecord } from "@/lib/scope";
 import { questionsClipboard, toMarkdown, toPlainText } from "@/lib/export";
 import { SAMPLE_BAKERY_TEXT } from "@/lib/mock";
@@ -77,7 +72,10 @@ function readStore(storageKey: string): StoredWorkspace | null {
     return {
       rawText: typeof data.rawText === "string" ? data.rawText : "",
       replyText: typeof data.replyText === "string" ? data.replyText : "",
-      brief: parsed.data,
+      brief: {points:parsed.data.points.map(p=>{
+        const risk=commercialRisk(p.type,p.quote??p.text);
+        return risk && p.label==="Confirmed" && p.verification!=="reviewed" ? {...p,label:"Unclear" as const,question:{text:risk.question,reason:risk.reason,priority:1},verificationNote:risk.reason} : p;
+      }),conflicts:currentConflicts(parsed.data.conflicts)},
       checked: Array.isArray(data.checked) ? data.checked.filter((x) => typeof x === "string") : [],
       changelog: Array.isArray(data.changelog) ? (data.changelog as ChangeLogEntry[]) : [],
       sourceMeta: (data.sourceMeta as SourceMeta | null) ?? null,
@@ -197,17 +195,24 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
       setReplies(stored.replies);
       setBaselines(stored.baselines);
       setNegotiation(stored.negotiation);
-      if (stored.changelog.length > 0) setLogOpen(true);
+      // History is available on demand, never opens over the work area.
     }
     try {
       const pref=window.localStorage.getItem("briefready.motion.v2"); if(pref==="off")setMotion(false); else if(pref==="on")setMotion(true);
     } catch {
       /* ignore */
     }
+    if(location.hash.startsWith("#response="))setView("Client room");
     setHydrated(true);
     }, 0);
     return () => window.clearTimeout(timer);
   }, [storageKey]);
+
+  useEffect(()=>{
+    const openReturnedReview=()=>{if(location.hash.startsWith("#response="))setView("Client room")};
+    window.addEventListener("hashchange",openReturnedReview);
+    return()=>window.removeEventListener("hashchange",openReturnedReview);
+  },[]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -265,18 +270,6 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
   const baseline = baselines.at(-1);
   const scopeChanges = baseline ? compareScope(baseline, brief) : [];
   const mood: Mood = busy ? "busy" : brief.points.length > 0 ? "happy" : "idle";
-
-  const tickerItems = [
-    "Verbatim quotes only",
-    "Source evidence, not AI certainty",
-    `${brief.points.length} points on file`,
-    "Gaps flagged, never guessed",
-    `${ranked.length} questions to ask`,
-    "Conflicts caught early",
-    `${openConflicts} open conflict${openConflicts === 1 ? "" : "s"}`,
-    "Workspace saved in this browser",
-    verdict.status,
-  ];
 
   /* ---------------- actions ---------------- */
   const analyze = useCallback(
@@ -372,7 +365,6 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
         model: data.model ?? "—",
         note: data.note,
       });
-      setLogOpen(true);
       const changes = data.changelog?.length ?? 0;
       if (changes > 0) fire();
       setFlash(
@@ -411,9 +403,10 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
       setBrief((prev) => ({
         ...prev,
         conflicts: prev.conflicts.map((c) =>
-          c.id === id ? { ...c, resolved: nextResolved } : c,
+          c.id === id ? { ...c, resolved: nextResolved, ...(nextResolved?{}:{resolution:undefined}) } : c,
         ),
       }));
+      setNegotiation(n=>({...n,journal:[...n.journal,event(nextResolved?"Conflict reviewed":"Conflict reopened",target.summary,"decision",uid("evt"))]}));
       setChangelog((log) => [
         {
           id: uid("chg"),
@@ -496,6 +489,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
   const runTests = useCallback(() => {
     const r = runSelfTests();
     setReport(r);
+    setView("Brief");
     setTestsOpen(true);
     if (r.failed === 0) {
       fire();
@@ -609,136 +603,80 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
     return () => window.removeEventListener("keydown", onKey);
   }, [analyze, runReply, copyQuestions, copyBrief, runTests, helpOpen, palette]);
 
-  const statusWord =
-    busy === "extract"
-      ? "Analyzing…"
-      : busy === "reply"
-        ? "Reading reply…"
-        : brief.points.length > 0
-          ? verdict.status
-          : "Waiting for a request";
-
+  const sections = [
+    {name:"Overview",icon:LayoutDashboard},{name:"Brief",icon:FileText},{name:"Scope DNA",icon:Network},
+    {name:"Negotiation",icon:MessagesSquare},{name:"Client room",icon:Users},
+    {name:"Black box",icon:Clock3},{name:"Delivery",icon:ListChecks},
+  ] as const;
+  const subtitles:Record<StudioView,string> = {
+    Overview:"A clear view of your project, what's agreed, and what needs attention.",
+    Brief:"Capture the original request, inspect evidence, and close gaps.",
+    "Scope DNA":"See how requirements connect before changes ripple through the project.",
+    Negotiation:"Discuss trade-offs, commercial terms, and proposed changes.",
+    "Client room":"Send focused questions and gather approval for a specific scope version.",
+    "Black box":"The decisions, edits and versions that shaped this project.",
+    Delivery:"Define measurable checks and collect the evidence needed to deliver.",
+  };
+  const stageIndex=StageSchema.options.indexOf(negotiation.stage);
+  const goStage=(stage:typeof negotiation.stage,i:number)=>{
+    setNegotiation(n=>({...n,stage,journal:[...n.journal,event("Stage selected",stage,"project",uid("evt"))]}));
+    setView((["Brief","Brief","Negotiation","Client room","Delivery","Delivery","Delivery"] as StudioView[])[i]);
+  };
   /* ---------------- render ---------------- */
   return (
-    <div
-      className={cn(
-        "relative flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden",
-        !motion && "motion-off",
-      )}
-    >
-      <Backdrop />
-      <Ticker items={tickerItems} />
-
-      <div className="relative z-10 flex flex-1 flex-col gap-4 p-3 sm:p-4 lg:min-h-0 lg:overflow-hidden lg:p-5">
-        {/* ============ TOP BAR ============ */}
-        <header className="brut shadow-lime animate-drop-in relative flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 rounded-[22px] bg-white px-4 py-3 sm:px-5">
-          <div className="flex items-center gap-4">
-            <Mascot mood={mood} />
-            <div className="min-w-0">
-              <h1 className="text-[clamp(22px,2.7vw,34px)]">
-                <Wordmark />
-              </h1>
-              <p className="mt-2 hidden font-mono text-[11.5px] font-bold uppercase tracking-wider text-mute sm:block">
-                Messy client request → evidence-linked scope
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 lg:ml-auto">
-            <div className={cn("brut-xs rounded-xl px-3 py-2", verdict.status === "Ready to quote" ? "bg-green-tint" : "bg-yellow")} title={verdict.reasons.join("; ")}>
-              <p className="font-mono text-[10px] font-bold uppercase">Quote readiness</p>
-              <strong className="text-sm">{verdict.status}</strong>
-              <p className="text-xs">{verdict.reasons.length ? verdict.reasons[0] : `${confirmedCount} confirmed · ${openConflicts} open conflicts`}</p>
-            </div>
-
-            <span
-              role="status"
-              className="brut-xs inline-flex items-center gap-2.5 rounded-xl bg-white px-3.5 py-2.5 font-mono text-[11.5px] font-bold uppercase"
-            >
-              <span
-                className={cn(
-                  "size-3.5 border-2 border-ink",
-                  busy
-                    ? "animate-blink-dot bg-orange"
-                    : brief.points.length
-                      ? "bg-green"
-                      : "bg-white",
-                )}
-                aria-hidden
-              />
-              {statusWord}
-            </span>
-
-            <Btn
-              tone="yellow"
-              onClick={loadSample}
-              disabled={busy !== null}
-              wiggle={!rawText && !brief.points.length}
-            >
-              <span aria-hidden>🥐</span> Load Sample: Bakery
-            </Btn>
-            <Btn onClick={clearAll} disabled={busy !== null} title="Clear the workspace">
-              <Trash2 size={15} strokeWidth={2.8} />
-              Clear
-            </Btn>
-          </div>
-        </header>
-
-        <div className="brut animate-drop-in rounded-xl bg-white p-2 flex flex-wrap items-center gap-2">
-          <select aria-label="Active project" className="max-w-[220px] rounded-lg border-2 border-ink bg-cream px-2 py-1.5 font-bold text-sm" value={project.id} disabled={busy!==null} onChange={e=>onProject(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
-          <Btn disabled={busy!==null} onClick={onCreate}>+ Project</Btn><button className="text-xs font-bold underline" onClick={onRename}>Rename</button>
-          <nav className="flex flex-1 flex-wrap gap-1" aria-label="Workspace sections">{VIEWS.map(v=><button key={v} aria-current={view===v?"page":undefined} onClick={()=>setView(v)} className={cn("rounded-lg border-2 px-2.5 py-1.5 text-sm font-bold transition-transform hover:-translate-y-0.5",view===v?"border-ink bg-yellow shadow-[2px_2px_0_var(--color-ink)]":"border-transparent hover:border-ink")}>{v}</button>)}</nav>
-          <Btn onClick={()=>{setPalette(true);setQuery("")}}>⌘ K</Btn>
+    <div className={cn("editorial-workspace min-h-dvh bg-canvas lg:flex",!motion&&"motion-off")}>
+      <aside className="relative z-20 shrink-0 border-b border-line bg-[#efeee9] lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-[222px] lg:flex-col lg:border-b-0 lg:border-r">
+        <div className="flex min-w-0 items-center justify-between gap-3 px-4 py-4 lg:px-5 lg:py-7">
+          <button onClick={()=>setView("Overview")} aria-label="BriefReady overview" className="group flex items-center gap-2.5 text-left">
+            <span className="grid size-8 place-items-center rounded-md bg-ink text-white text-sm font-bold transition-transform group-hover:-rotate-6">br<span className="sr-only">BriefReady</span>.</span>
+            <span className="text-[21px] font-bold tracking-[-.07em]">briefready<span className="text-blue">.</span></span>
+          </button>
+          <button aria-label="Command palette" onClick={()=>{setPalette(true);setQuery("")}} className="rounded-md border border-line bg-white/70 p-2 text-mute lg:hidden"><Command size={16}/></button>
         </div>
-        <div className="flex flex-wrap items-center gap-1 px-1">{StageSchema.options.map((stage,i)=><button key={stage} className={cn("rounded-md px-2 py-1 text-[11px] font-mono uppercase font-bold",negotiation.stage===stage?"bg-ink text-white":"bg-white/50")} onClick={()=>{setNegotiation(n=>({...n,stage,journal:[...n.journal,event("Stage selected",stage,"project",uid("evt"))]}));setView((["Brief","Brief","Negotiation","Client room","Delivery","Delivery","Delivery"] as StudioView[])[i])}}>{i+1} · {stage}</button>)}</div>
-        <p className="px-1 text-xs text-mute">Privacy: your workspace is saved locally; Analyze and Reply send text to the server and any configured AI provider. Avoid confidential data without permission.</p>
-        {stale && <p role="alert" className="rounded-lg border-2 border-ink bg-yellow px-3 py-2 text-sm font-bold">Request changed. Re-analyze before applying replies or locking a scope.</p>}
-        {/* ============ WORKSPACE ============ */}
-        {view==="Brief"?<main className="grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-5">
-          <SourceColumn
-            leftTab={leftTab}
-            setLeftTab={setLeftTab}
-            rawText={rawText}
-            setRawText={setRawText}
-            replyText={replyText}
-            setReplyText={setReplyText}
-            brief={brief}
-            activePointId={activePointId}
-            onHoverPoint={setHoverId}
-            onSelectPoint={(id) => setSelectedId((prev) => (prev === id ? null : id))}
-            onAnalyze={() => void analyze()}
-            onRunReply={() => void runReply()}
-            onSuggestReply={(text) => {
-              setReplyText(text);
-              setFlash("💬 Demo reply pasted — run the loop.");
-            }}
-            busy={busy}
-            sourceMeta={sourceMeta}
-            replyMeta={replyMeta}
-            lastChangelogCount={changelog.length}
-          />
-
-          <BriefColumn
-            brief={brief}
-            tab={tab}
-            setTab={setTab}
-            activePointId={activePointId}
-            onHoverPoint={setHoverId}
-            onSelectPoint={(id) => setSelectedId((prev) => (prev === id ? null : id))}
-            onUpdatePoint={updatePoint}
-            onResolveConflict={toggleResolve}
-            checked={checked}
-            onToggleChecked={toggleChecked}
-            ranked={ranked}
-            onCopyQuestions={copyQuestions}
-            copied={copied}
-          />
-        </main>:<main className="min-h-[55vh] lg:min-h-0 lg:flex-1 lg:overflow-hidden"><NegotiationStudio view={view} project={project.name} brief={brief} data={negotiation} setData={setNegotiation} baselines={baselines} source={sourceSnapshot} ranked={ranked} changelog={changelog} onView={setView} onInspect={id=>{setSelectedId(id);setTab("brief");setView("Brief")}} onLock={lockScope} onAddPoint={text=>addManualPoint(text)} onReply={text=>{setReplyText(text);setLeftTab("reply");setView("Brief")}} stale={stale} notify={setFlash}/></main>}
-
+        <div className="mx-4 mb-2 flex min-w-0 gap-1.5 lg:mx-4 lg:mb-7">
+          <label className="min-w-0 flex-1"><span className="sr-only">Active project</span><select aria-label="Active project" className="w-full truncate rounded-md border border-line bg-white px-2.5 py-2 text-sm font-medium" value={project.id} disabled={busy!==null} onChange={e=>onProject(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <button title="New project" aria-label="New project" disabled={busy!==null} onClick={onCreate} className="grid size-9 shrink-0 place-items-center rounded-md border border-line bg-white text-ink disabled:opacity-40"><Plus size={16}/></button>
+        </div>
+        <nav aria-label="Workspace sections" className="workspace-nav flex gap-1 overflow-x-auto px-4 pb-3 lg:block lg:space-y-1 lg:overflow-visible lg:pb-0">
+          <p className="hidden px-2 pb-2 text-[10px] font-mono uppercase tracking-[.16em] text-mute lg:block">Workspace</p>
+          {sections.map(({name,icon:Icon},i)=><button key={name} aria-current={view===name?"page":undefined} onClick={()=>setView(name)} className={cn("flex shrink-0 items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-[13px] font-medium transition-colors lg:w-full",view===name?"bg-ink text-white":"text-[#5c5b54] hover:bg-white hover:text-ink",i===4&&"lg:mt-4")}><Icon size={16} strokeWidth={1.7}/>{name}{view===name&&<ChevronRight className="ml-auto hidden lg:block" size={14}/>}</button>)}
+        </nav>
+        <div className="mt-auto hidden space-y-3 px-4 py-5 lg:block">
+          <div className="border-t border-line pt-4">
+            <button className="mb-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-sm text-mute hover:bg-white" onClick={()=>{setPalette(true);setQuery("")}}><span className="flex items-center gap-2"><Command size={15}/> Quick actions</span><kbd className="text-[10px]">⌘ K</kbd></button>
+            <button className="block w-full rounded-md px-2 py-2 text-left text-sm text-mute hover:bg-white" onClick={()=>setMotion(v=>!v)}>Motion <span className="float-right font-mono text-xs">{motion?"ON":"OFF"}</span></button>
+            <button className="block w-full rounded-md px-2 py-2 text-left text-sm text-mute hover:bg-white" onClick={()=>setHelpOpen(true)}>Keyboard shortcuts <span className="float-right">?</span></button>
+          </div>
+          <p title="This workspace is stored in this browser; not cloud-synced." className="flex items-center gap-2 px-2 text-xs text-mute"><CloudOff size={14}/> Local workspace</p>
+        </div>
+      </aside>
+      <div className="min-w-0 flex-1 px-4 pb-8 sm:px-7 lg:px-7 xl:px-9">
+        <div className="mx-auto max-w-[1450px]">
+          <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line py-5 sm:py-7">
+            <div className="min-w-0">
+              <p className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-mute"><span>{project.name}</span><ChevronRight size={12}/><span className="text-ink">{view}</span></p>
+              <h1 className="editorial-title text-[clamp(34px,4vw,53px)] leading-none">{view==="Overview"?"Studio overview":view}</h1>
+              <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-mute">{subtitles[view]}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {busy&&<span className="flex items-center gap-1.5"><Mascot mood={mood}/><span className="text-xs text-mute" role="status">{busy==="extract"?"Analyzing…":"Reading reply…"}</span></span>}
+              <div role="status" className={cn("flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium",verdict.status==="Ready to quote"?"bg-green-tint text-[#33573b]":verdict.status==="Not started"?"bg-cream text-mute":"bg-yellow-tint text-[#80501f]")} title={verdict.reasons.join("; ")}><span className="size-2 rounded-full bg-current" aria-hidden/>{verdict.status}</div>
+              <details className="workspace-menu relative z-30" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false}}><summary aria-label="Project actions" className="flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-2 text-xs font-medium"><MoreHorizontal size={16}/> Actions</summary><div className="absolute right-0 top-10 grid min-w-48 gap-1 rounded-lg border border-line bg-white p-2 shadow-lg"><Btn disabled={busy!==null} onClick={loadSample}>Load sample: Bakery</Btn><Btn onClick={onRename}>Rename project</Btn><Btn disabled={busy!==null} onClick={clearAll}><Trash2 size={14}/> Clear workspace</Btn><Btn onClick={()=>setMotion(v=>!v)}>Motion {motion?"on":"off"}</Btn><Btn onClick={()=>setHelpOpen(true)}>Shortcuts</Btn><Btn onClick={runTests}>Self-test</Btn></div></details>
+            </div>
+          </header>
+          <div className="mb-5 mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-mute">
+              <span className="font-mono text-[10px] uppercase tracking-[.12em]">Stage</span>
+              <span className="font-semibold text-ink">{String(stageIndex+1).padStart(2,"0")} / 07 · {negotiation.stage}</span>
+              <details className="workspace-menu relative" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false}}><summary className="rounded px-2 py-1 hover:bg-white">Change</summary><div className="absolute left-0 top-7 z-30 grid w-44 gap-1 rounded-md border border-line bg-white p-2 shadow-lg">{StageSchema.options.map((stage,i)=><button key={stage} className="rounded px-2 py-1.5 text-left text-xs hover:bg-cream" onClick={()=>goStage(stage,i)}>{i+1} · {stage}</button>)}</div></details>
+            </div>
+            <p className="text-[11px] text-mute" title="Analyze and Reply send text to the configured AI provider. Do not submit confidential material without permission.">{savedAt?"Saved locally":"Stored in this browser"} · {brief.points.length} requirements · {confirmedCount} confirmed · {openConflicts} open conflicts</p>
+          </div>
+        {stale && <p role="alert" className="rounded-lg border border-line bg-yellow px-3 py-2 text-sm font-bold">Request changed. Re-analyze before applying replies or locking a scope.</p>}
         {/* ============ ACTION BAR ============ */}
-        {view==="Brief"&&<footer className="brut shadow-lime animate-drop-in shrink-0 overflow-hidden rounded-[22px] bg-white [animation-delay:200ms]">
+        {view==="Brief"&&<footer className="mb-4 rounded-lg border border-line bg-white">
           {scopeOpen ? (
-            <section className="thin-scroll max-h-[25vh] overflow-auto border-b-2 border-ink bg-cream p-4">
+            <section className="thin-scroll max-h-[25vh] overflow-auto border-b border-line bg-cream p-4">
               <div className="flex items-center justify-between"><h2 className="font-extrabold">Scope baseline {baseline ? `v${baseline.version}` : "not locked"}</h2><button onClick={() => setScopeOpen(false)} aria-label="Close scope panel"><X size={18}/></button></div>
               <p className="mt-1 text-xs">Local review only, not client signature. Lock only when all blocking issues are addressed.</p>
               {verdict.reasons.length > 0 && <ul className="mt-2 space-y-1 text-sm">{verdict.reasons.map(r => <li key={r}>• {r}</li>)}</ul>}
@@ -753,19 +691,19 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
             </section>
           ) : null}
           {historyOpen ? (
-            <section className="thin-scroll max-h-[25vh] overflow-auto border-b-2 border-ink bg-white p-4">
+            <section className="thin-scroll max-h-[25vh] overflow-auto border-b border-line bg-white p-4">
               <div className="flex items-center justify-between"><h2 className="font-extrabold">Client reply history</h2><button onClick={() => setHistoryOpen(false)} aria-label="Close reply history"><X size={18}/></button></div>
-              {replies.length === 0 ? <p>No replies processed yet.</p> : replies.map((r, i) => <details key={r.id} className="mt-2 border-b border-ink pb-2"><summary className="cursor-pointer text-sm font-bold">Reply {i+1} · {new Date(r.createdAt).toLocaleString()}</summary><p className="whitespace-pre-wrap text-sm">{r.text}</p><ul className="mt-1 text-xs">{brief.points.filter(p => p.sourceId === r.id).map(p => <li key={p.id}>• {p.text}</li>)}</ul></details>)}
+              {replies.length === 0 ? <p>No replies processed yet.</p> : replies.map((r, i) => <details key={r.id} className="mt-2 border-b border-line pb-2"><summary className="cursor-pointer text-sm font-bold">Reply {i+1} · {new Date(r.createdAt).toLocaleString()}</summary><p className="whitespace-pre-wrap text-sm">{r.text}</p><ul className="mt-1 text-xs">{brief.points.filter(p => p.sourceId === r.id).map(p => <li key={p.id}>• {p.text}</li>)}</ul></details>)}
             </section>
           ) : null}
           {logOpen ? (
-            <div className="thin-scroll max-h-[20vh] overflow-y-auto border-b-[3px] border-ink bg-cream px-4 py-3 sm:px-5">
+            <div className="thin-scroll max-h-[20vh] overflow-y-auto border-b border-line bg-cream px-4 py-3 sm:px-5">
               <div className="flex items-center gap-2.5">
                 <span className="brut-xs flex size-9 items-center justify-center rounded-lg bg-lilac">
                   <History size={16} strokeWidth={2.8} />
                 </span>
                 <h2 className="text-[19px] font-extrabold tracking-tight">Change log</h2>
-                <span className="rounded-full border-2 border-ink bg-white px-2.5 py-0.5 font-mono text-[11.5px] font-bold uppercase">
+                <span className="rounded-full border border-line bg-white px-2.5 py-0.5 font-mono text-[11.5px] font-bold uppercase">
                   before → after · {changelog.length}
                 </span>
                 <button
@@ -778,7 +716,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
                 </button>
               </div>
               {changelog.length === 0 ? (
-                <p className="mt-3 rounded-xl border-[2.5px] border-dashed border-ink bg-white px-4 py-3 text-[14px] font-semibold text-mute">
+                <p className="mt-3 rounded-xl border border-dashed border-line bg-white px-4 py-3 text-[14px] font-semibold text-mute">
                   Nothing changed yet. Run the client reply loop and every upgrade, resolution and
                   addition shows up here with its before → after state. 📝
                 </p>
@@ -792,7 +730,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
                     >
                       <span className="text-[13px] font-extrabold">{entry.title}</span>
                       <span className="text-[13px] leading-[2]">
-                        <span className="rounded-md border-2 border-ink bg-pink-tint px-2 py-0.5 font-mono text-[12px] line-through decoration-2">
+                        <span className="rounded-md border border-line bg-pink-tint px-2 py-0.5 font-mono text-[12px] line-through decoration-2">
                           {entry.before}
                         </span>
                         <ArrowRight
@@ -801,7 +739,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
                           className="mx-1.5 inline text-blue"
                           aria-hidden
                         />
-                        <span className="rounded-md border-2 border-ink bg-green-tint px-2 py-0.5 font-mono text-[12px] font-bold">
+                        <span className="rounded-md border border-line bg-green-tint px-2 py-0.5 font-mono text-[12px] font-bold">
                           {entry.after}
                         </span>
                       </span>
@@ -816,17 +754,18 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
           <SelfTestPanel report={report} onClose={() => setTestsOpen(false)} />
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-2.5 px-4 py-3 sm:px-5">
-            <Btn tone="yellow" onClick={()=>setNewPoint(true)}>+ Requirement</Btn>
-            <Btn tone="green" onClick={() => setScopeOpen(v => !v)}>Scope lock {baseline ? `v${baseline.version}` : ""}</Btn>
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+            <Btn tone="white" onClick={()=>setNewPoint(true)}>+ Requirement</Btn>
+            <Btn tone="ink" onClick={() => setScopeOpen(v => !v)}>Scope lock {baseline ? `v${baseline.version}` : ""}</Btn>
             <Btn onClick={() => setHistoryOpen(v => !v)}>Replies ({replies.length})</Btn>
-            <Btn onClick={() => setLogOpen((v) => !v)} tone="lilac">
+            <Btn onClick={() => setLogOpen((v) => !v)} tone="white">
               <History size={15} strokeWidth={2.8} />
               {logOpen ? "Hide change log" : "Change log"}
-              <span className="rounded-full border-2 border-ink bg-white px-1.5 py-px font-mono text-[11px] leading-tight">
+              <span className="rounded-full border border-line bg-white px-1.5 py-px font-mono text-[11px] leading-tight">
                 {changelog.length}
               </span>
             </Btn>
+            <details className="workspace-menu relative" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false}}><summary className="flex items-center gap-1 rounded-md px-3 py-2 text-sm font-medium text-mute hover:bg-cream"><MoreHorizontal size={15}/> Export & copy</summary><div className="absolute left-0 top-10 z-30 sm:left-auto sm:right-0 grid min-w-48 gap-1 rounded-md border border-line bg-white p-2 shadow-lg">
             <Btn
               onClick={() => {
                 download("briefready-brief.md", toMarkdown(brief, rawText, ranked), "text/markdown");
@@ -855,43 +794,54 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
               <Copy size={15} strokeWidth={2.8} />
               Copy brief
             </Btn>
-            <Btn onClick={runTests} tone={report && report.failed === 0 ? "green" : "white"}>
-              <span aria-hidden>🧪</span>
-              {report ? `Self-test ${report.passed}/${report.total}` : "Self-test"}
-            </Btn>
-            <Btn
-              onClick={() => setMotion((v) => !v)}
-              tone={motion ? "pink" : "white"}
-              title="Toggle animations"
-            >
-              <span aria-hidden>{motion ? "⚡" : "🛑"}</span>
-              Motion {motion ? "on" : "off"}
-            </Btn>
-            <Btn onClick={() => setHelpOpen(true)} title="Keyboard shortcuts">
-              <span aria-hidden>⌨️</span>
-              ?
-            </Btn>
-
-            <span
-              className="brut-xs ml-auto inline-flex items-center gap-2.5 rounded-xl bg-cream px-3.5 py-2 font-mono text-[11.5px] font-bold uppercase"
-              title="Workspace is saved locally. Analyze/reply sends text to the server and configured AI provider."
-            >
-              <HardDrive size={14} strokeWidth={2.8} aria-hidden />
-              <span
-                className={cn(
-                  "size-3 border-2 border-ink",
-                  savedAt ? "animate-blink-dot bg-green" : "bg-white",
-                )}
-                aria-hidden
-              />
-              {savedAt ? `Saved in this browser · ${savedAt}` : "localStorage idle"}
-            </span>
+            </div></details>
           </div>
         </footer>}
-        {view!=="Brief"&&<footer className="flex items-center justify-between gap-3 rounded-xl border-2 border-ink bg-white px-3 py-2 text-xs"><span>{savedAt?"Saved locally · "+savedAt:"Local workspace"}</span><Btn tone={motion?"pink":"white"} onClick={()=>setMotion(v=>!v)}>{motion?"⚡ Motion on":"Motion off"}</Btn></footer>}
-      </div>
-      {newPoint&&<div role="dialog" aria-modal="true" aria-label="Add requirement" className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4"><section className="brut w-full max-w-md rounded-2xl bg-white p-5"><h2 className="text-xl font-extrabold">Propose a scope item</h2><p className="text-xs text-mute">This starts as unclear until reviewed. It does not change a locked baseline.</p><select className="my-3 w-full rounded-lg border-2 border-ink p-2" value={manualType} onChange={e=>setManualType(PointTypeSchema.parse(e.target.value))}>{PointTypeSchema.options.map(t=><option key={t}>{t}</option>)}</select><textarea autoFocus className="w-full rounded-lg border-2 border-ink p-3" rows={4} value={manualText} onChange={e=>setManualText(e.target.value)} placeholder="What would be added or changed?"/><div className="mt-3 flex justify-end gap-2"><Btn onClick={()=>setNewPoint(false)}>Cancel</Btn><Btn tone="green" disabled={!manualText.trim()} onClick={()=>addManualPoint(manualText,manualType)}>Add proposal</Btn></div></section></div>}
-      {palette&&<div role="dialog" aria-modal="true" aria-label="Command palette" className="fixed inset-0 z-[100] grid place-items-start bg-black/40 p-4 pt-[15vh]" onClick={()=>setPalette(false)}><div className="brut w-full max-w-lg mx-auto rounded-2xl bg-white p-4" onClick={e=>e.stopPropagation()}><div className="flex items-center justify-between"><h2 className="font-extrabold">Go anywhere</h2><button onClick={()=>setPalette(false)} aria-label="Close command palette"><X size={18}/></button></div><input autoFocus value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search workspace…" className="mt-3 w-full rounded-lg border-2 border-ink px-3 py-2"/><div className="mt-2 space-y-1">{VIEWS.filter(v=>v.toLowerCase().includes(query.toLowerCase())).map(v=><button key={v} onClick={()=>{setView(v);setPalette(false)}} className="block w-full rounded-lg px-3 py-2 text-left font-bold hover:bg-yellow">{v}</button>)}</div></div></div>}
+        {/* ============ WORKSPACE ============ */}
+        {view==="Brief"?<main className="editorial-section grid min-w-0 grid-cols-1 items-start gap-4 min-[1180px]:grid-cols-[minmax(0,0.95fr)_minmax(0,1.12fr)] min-[1180px]:gap-5">
+          <SourceColumn
+            leftTab={leftTab}
+            setLeftTab={setLeftTab}
+            rawText={rawText}
+            setRawText={setRawText}
+            replyText={replyText}
+            setReplyText={setReplyText}
+            brief={brief}
+            activePointId={activePointId}
+            onHoverPoint={setHoverId}
+            onSelectPoint={(id) => setSelectedId((prev) => (prev === id ? null : id))}
+            onAnalyze={() => void analyze()}
+            onRunReply={() => void runReply()}
+            onSuggestReply={(text) => {
+              setReplyText(text);
+              setFlash("💬 Demo reply pasted — run the loop.");
+            }}
+            busy={busy}
+            sourceMeta={sourceMeta}
+            replyMeta={replyMeta}
+          />
+
+          <BriefColumn
+            brief={brief}
+            tab={tab}
+            setTab={setTab}
+            activePointId={activePointId}
+            onHoverPoint={setHoverId}
+            onSelectPoint={(id) => setSelectedId((prev) => (prev === id ? null : id))}
+            onUpdatePoint={updatePoint}
+            onResolveConflict={toggleResolve}
+            checked={checked}
+            onToggleChecked={toggleChecked}
+            ranked={ranked}
+            onCopyQuestions={copyQuestions}
+            copied={copied}
+          />
+        </main>:<main className="editorial-section min-w-0 min-h-[55vh]"><NegotiationStudio view={view} project={project.name} brief={brief} data={negotiation} setData={setNegotiation} baselines={baselines} source={sourceSnapshot} ranked={ranked} changelog={changelog} onView={setView} onInspect={id=>{setSelectedId(id);setTab("brief");setView("Brief")}} onLock={lockScope} onAddPoint={text=>addManualPoint(text)} onReply={text=>{setReplyText(text);setLeftTab("reply");setView("Brief")}} stale={stale} notify={setFlash}/></main>}
+
+        <footer className="mt-8 flex flex-wrap justify-between gap-2 border-t border-line py-4 text-[11px] text-mute"><span>Project data lives in this browser. AI calls use the configured provider; share only authorized material.</span><button onClick={()=>setMotion(v=>!v)} className="underline underline-offset-4 lg:hidden">Motion {motion?"on":"off"}</button></footer>
+      </div></div>
+      {newPoint&&<div role="dialog" aria-modal="true" aria-label="Add requirement" className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4"><section className="brut w-full max-w-md rounded-xl bg-white p-5"><h2 className="text-xl font-extrabold">Propose a scope item</h2><p className="text-xs text-mute">This starts as unclear until reviewed. It does not change a locked baseline.</p><select className="my-3 w-full rounded-lg border border-line p-2" value={manualType} onChange={e=>setManualType(PointTypeSchema.parse(e.target.value))}>{PointTypeSchema.options.map(t=><option key={t}>{t}</option>)}</select><textarea autoFocus className="w-full rounded-lg border border-line p-3" rows={4} value={manualText} onChange={e=>setManualText(e.target.value)} placeholder="What would be added or changed?"/><div className="mt-3 flex justify-end gap-2"><Btn onClick={()=>setNewPoint(false)}>Cancel</Btn><Btn tone="green" disabled={!manualText.trim()} onClick={()=>addManualPoint(manualText,manualType)}>Add proposal</Btn></div></section></div>}
+      {palette&&<div role="dialog" aria-modal="true" aria-label="Command palette" className="fixed inset-0 z-[100] grid place-items-start bg-black/40 p-4 pt-[15vh]" onClick={()=>setPalette(false)}><div className="brut w-full max-w-lg mx-auto rounded-xl bg-white p-4" onClick={e=>e.stopPropagation()}><div className="flex items-center justify-between"><h2 className="font-extrabold">Go anywhere</h2><button onClick={()=>setPalette(false)} aria-label="Close command palette"><X size={18}/></button></div><input autoFocus value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search workspace…" className="mt-3 w-full rounded-lg border border-line px-3 py-2"/><div className="mt-2 space-y-1">{VIEWS.filter(v=>v.toLowerCase().includes(query.toLowerCase())).map(v=><button key={v} onClick={()=>{setView(v);setPalette(false)}} className="block w-full rounded-lg px-3 py-2 text-left font-bold hover:bg-yellow">{v}</button>)}</div></div></div>}
 
       {/* ============ TOAST ============ */}
       {flash ? (
@@ -899,14 +849,14 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
           key={flash}
           role="status"
           aria-live="polite"
-          className="brut-sm shadow-lime animate-toast pointer-events-none fixed bottom-24 left-1/2 z-[90] max-w-[92vw] -translate-x-1/2 rounded-xl bg-yellow px-5 py-2.5 text-[14px] font-extrabold"
+          className="brut-sm shadow-lime animate-toast pointer-events-none fixed bottom-6 left-1/2 z-[90] max-w-[92vw] -translate-x-1/2 rounded-xl bg-yellow px-5 py-2.5 text-[14px] font-extrabold"
         >
           {flash}
         </div>
       ) : null}
 
       <ConfettiBurst burst={burst} />
-      <ClickSparks />
+
       <ShortcutsOverlay open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );

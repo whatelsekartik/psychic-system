@@ -171,3 +171,48 @@ async function testGroq() {
   console.log("Groq extraction and reply, strict schema, same-provider retry, sanitized authentication and quota diagnostics, and no-key tests passed.");
 }
 testGroq().catch(error => { console.error(error); process.exitCode = 1; });
+
+import { detectHeuristicConflicts, commercialRisk, currentConflicts } from "../src/lib/engine";
+import { makeConflict } from "../src/lib/types";
+import { parseJsonObject } from "../src/lib/llm";
+import { challengeBrief as challengeSpecific, encodeResponse, responseInput } from "../src/lib/negotiation";
+const cafe = "We need a café website. Premium and minimal design. Customers order online. Our budget is around ₹30,000. Unlimited revisions until we're happy.";
+const cafePoints=verifyBrief(cafe,[
+  makePoint({id:"style",type:"constraint",text:"Minimal",label:"Confirmed",quote:"Premium and minimal design"}),
+  makePoint({id:"order",type:"feature",text:"Order online",label:"Confirmed",quote:"Customers order online"}),
+  makePoint({id:"cost",type:"budget",text:"Budget around ₹30,000",label:"Confirmed",quote:"Our budget is around ₹30,000"}),
+  makePoint({id:"revisions",type:"constraint",text:"Unlimited revisions",label:"Confirmed",quote:"Unlimited revisions until we're happy"}),
+]);
+assert.ok(verifyBrief(cafe,mockExtract(cafe)).some(p=>p.quote?.includes("Unlimited revisions")&&p.label==="Unclear"));
+assert.equal(detectHeuristicConflicts(cafe,cafePoints).length,0,"Visual minimalism is not a single-page requirement");
+assert.equal(cafePoints.find(p=>p.id==="cost")?.label,"Unclear");
+assert.equal(cafePoints.find(p=>p.id==="revisions")?.label,"Unclear");
+assert.equal(commercialRisk("budget","Our approved maximum is ₹30,000."),null);
+assert.equal(commercialRisk("constraint","No unlimited revisions; two rounds."),null);
+const explicitText="Only one page. Customers order online.";
+const explicit=verifyBrief(explicitText,[makePoint({id:"page",type:"constraint",text:"Only one page",quote:"Only one page",label:"Confirmed"}),makePoint({id:"order",type:"feature",text:"Customers order online",quote:"Customers order online",label:"Confirmed"})]);
+const clashing=detectHeuristicConflicts(explicitText,explicit);
+assert.equal(clashing.length,1);
+const historical=makeConflict({id:"hc_scope_commerce_style_order",summary:"False clash",sideA:{quote:"Premium and minimal design",span:null},sideB:{quote:"Customers order online",span:null},resolutionQuestion:"Which priority?"});
+assert.equal(currentConflicts([historical]).length,0);
+const decisionText="Separate checkout pages are allowed; online ordering takes priority.";
+const decisionQuote="Separate checkout pages are allowed";
+const confirmedDecision=verifyBrief(decisionText,[makePoint({id:"conflict:"+clashing[0].id,type:"constraint",text:decisionQuote,quote:decisionQuote,label:"Confirmed"})]);
+const applied=applyClientReply({points:explicit,conflicts:clashing},explicitText,decisionText,confirmedDecision,"reply-decision");
+assert.equal(applied.brief.conflicts[0].resolved,true);
+assert.equal(applied.brief.conflicts[0].resolution?.quote,decisionQuote);
+assert.ok(applied.brief.points.some(p=>p.quote===decisionQuote&&p.quoteSource==="reply"));
+const ambiguous=verifyBrief("Yes, fine.",[makePoint({id:"conflict:"+clashing[0].id,type:"constraint",text:"Yes, fine.",quote:"Yes, fine.",label:"Confirmed"})]);
+assert.equal(applyClientReply({points:explicit,conflicts:clashing},explicitText,"Yes, fine.",ambiguous).brief.conflicts[0].resolved,false);
+const risks={points:[...scope.points,makePoint({id:"unbound",type:"constraint",text:"Unlimited revisions",quote:"Unlimited revisions",label:"Confirmed",verification:"verified"})],conflicts:[]};
+assert.equal(quoteVerdict(risks).status,"Blocked");
+const challenges=challengeSpecific({points:[...cafePoints,makePoint({id:"booking",type:"feature",text:"Reserve tables",label:"Confirmed"})],conflicts:[]});
+assert.ok(challenges.some(c=>c.concern.includes("payment")||c.concern.includes("order")));
+assert.ok(challenges.some(c=>c.concern.includes("double bookings")));
+assert.equal(new Set(challenges.map(c=>c.concern)).size,challenges.length);
+assert.deepEqual(parseJsonObject('[{"id":"x"},{"id":"y"}]')?.points,[{id:"x"},{id:"y"}]);
+assert.deepEqual(parseJsonObject(JSON.stringify({points:[{text:"Client pasted a ```code``` block"}]}))?.points,[{text:"Client pasted a ```code``` block"}]);
+const encodedResponse=encodeResponse(parseResponse(JSON.stringify(response),packet));
+assert.deepEqual(JSON.parse(responseInput("https://example.com/#response="+encodedResponse)),parseResponse(JSON.stringify(response),packet));
+assert.throws(()=>responseInput("https://example.com/#response=broken!"));
+console.log("Commercial-risk, conflict-resolution evidence, contextual challenge, robust JSON parsing and portable return-link regressions passed.");

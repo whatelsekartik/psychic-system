@@ -336,7 +336,7 @@ export function Backdrop() {
  * ------------------------------------------------------------------ */
 const CONFETTI_COLORS = ["blue", "yellow", "green", "pink", "orange", "lilac", "ink"] as const;
 
-const PIECES = Array.from({ length: 64 }, (_, i) => {
+const PIECES = Array.from({ length: 22 }, (_, i) => {
   const angle = (((i * 137.508) % 360) * Math.PI) / 180;
   const speed = 170 + ((i * 53) % 300);
   return {

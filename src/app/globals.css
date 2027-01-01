@@ -1,41 +1,35 @@
 @import "tailwindcss";
 
-/* ------------------------------------------------------------------ *
- * BriefReady — flat pop-art.
- * Plain colours only (no gradients, no blur): cream paper, ink outlines,
- * hard offset shadows, and a tight spot palette.
- * ------------------------------------------------------------------ */
+/* Editorial workspace: quiet paper, type-led hierarchy and restrained clay.
+ * The historical token names remain to keep semantic colors/backward compatibility. */
 @theme static {
-  /* ink & acid: dark canvas, bone paper, electric accents */
-  --color-ink: #0e0d14;
-  --color-canvas: #14121c;
-  --color-cream: #f1ede2;
-  --color-blue: #2f45ff;
-  --color-yellow: #ffc61a;
-  --color-green: #c6f73a;
-  --color-pink: #ff5c3d;
-  --color-orange: #ff3d9a;
-  --color-lilac: #b9a6ff;
-  --color-red: #ff2e4c;
+  --color-ink: #282824;
+  --color-canvas: #f4f3ef;
+  --color-cream: #f7f6f2;
+  --color-line: #deddd5;
+  --color-blue: #a74722;
+  --color-yellow: #f1e6d6;
+  --color-green: #d8e7d9;
+  --color-pink: #f2dfdb;
+  --color-orange: #efd8c4;
+  --color-lilac: #e9e7e0;
+  --color-red: #f2d0ca;
+  --color-blue-tint: #f6ebe2;
+  --color-yellow-tint: #f9f2e6;
+  --color-green-tint: #e9f0e9;
+  --color-pink-tint: #f9edeb;
+  --color-orange-tint: #f5e8db;
+  --color-lilac-tint: #efeee9;
+  --color-mute: #66655e;
+  --font-display: "Inter", Arial, system-ui, sans-serif;
+  --font-body: "Inter", Arial, system-ui, sans-serif;
+  --font-editorial: "Newsreader", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 
-  /* flat tints for big surfaces */
-  --color-blue-tint: #e1e5ff;
-  --color-yellow-tint: #fff0bf;
-  --color-green-tint: #edfbb9;
-  --color-pink-tint: #ffe1d9;
-  --color-orange-tint: #ffddf0;
-  --color-lilac-tint: #ebe5ff;
-
-  --color-mute: #575165;
-
-  --font-display: "Bowlby One", "Arial Black", Impact, sans-serif;
-  --font-body: "Bricolage Grotesque", "Trebuchet MS", system-ui, sans-serif;
-  --font-mono: "Space Mono", ui-monospace, "SF Mono", Menlo, monospace;
-
-  --animate-pop-rot: pop-rot 560ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
-  --animate-slam-left: slam-left 640ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
-  --animate-slam-right: slam-right 640ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
-  --animate-drop-in: drop-in 760ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-pop-rot: pop-rot 300ms cubic-bezier(.2,.8,.2,1) both;
+  --animate-slam-left: slam-left 320ms cubic-bezier(.2,.8,.2,1) both;
+  --animate-slam-right: slam-right 320ms cubic-bezier(.2,.8,.2,1) both;
+  --animate-drop-in: drop-in 340ms cubic-bezier(.2,.8,.2,1) both;
   --animate-wiggle: wiggle 520ms ease-in-out;
   --animate-wiggle-loop: wiggle-loop 3.4s ease-in-out infinite;
   --animate-jelly: jelly 700ms ease-out both;
@@ -48,7 +42,7 @@
   --animate-scan: scan 1.05s ease-in-out infinite alternate;
   --animate-shake-soft: shake-soft 0.32s linear infinite;
   --animate-stamp: stamp 560ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
-  --animate-toast: toast 560ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-toast: toast 280ms cubic-bezier(.2,.8,.2,1) both;
   --animate-blink-dot: blink-dot 0.9s steps(1) infinite;
   --animate-wave: wave 1.7s ease-in-out infinite;
   --animate-bg-a: bg-a 17s ease-in-out infinite;
@@ -76,7 +70,7 @@
   }
 
   :focus-visible {
-    outline: 3px solid var(--color-blue);
+    outline: 2px solid var(--color-blue);
     outline-offset: 3px;
   }
 
@@ -96,56 +90,20 @@
 }
 
 @layer components {
-  /* ------------ hard-shadow surfaces ------------ */
-  /* --sh is the hard offset shadow; surfaces sitting ON the dark canvas
-     opt into the acid shadow with .shadow-lime so they read as stickers. */
-  .brut {
-    --o: 6px;
-    --sh: var(--color-ink);
-    border: 3px solid var(--color-ink);
-    box-shadow: var(--o) var(--o) 0 var(--sh);
+  /* Surface primitives retained for existing components, now fine-lined. */
+  .brut, .brut-sm, .brut-xs {
+    --o: 1px;
+    border: 1px solid var(--color-line);
+    box-shadow: 0 1px 2px rgb(41 38 32 / 4%);
   }
-
-  .brut-sm {
-    --o: 4px;
-    --sh: var(--color-ink);
-    border: 3px solid var(--color-ink);
-    box-shadow: var(--o) var(--o) 0 var(--sh);
-  }
-
-  .brut-xs {
-    --o: 3px;
-    --sh: var(--color-ink);
-    border: 2.5px solid var(--color-ink);
-    box-shadow: var(--o) var(--o) 0 var(--sh);
-  }
-
-  .shadow-lime {
-    --sh: var(--color-green);
-  }
-
-  .lift {
-    transition:
-      translate 150ms cubic-bezier(0.34, 1.56, 0.64, 1),
-      box-shadow 150ms ease,
-      rotate 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
-      background-color 120ms linear;
-  }
-
-  .lift:not(:disabled):hover {
-    translate: -2px -2px;
-    box-shadow: calc(var(--o) + 2px) calc(var(--o) + 2px) 0 var(--color-ink);
-  }
-
-  .press:not(:disabled):active {
-    translate: var(--o) var(--o);
-    box-shadow: 0 0 0 var(--color-ink);
-  }
-
+  .shadow-lime { box-shadow: none; }
+  .lift { transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, translate 150ms ease; }
+  .lift:not(:disabled):hover { border-color: #b6b3a9; box-shadow: 0 3px 10px rgb(41 38 32 / 6%); }
+  .press:not(:disabled):active { translate: 0 1px; }
   /* ------------ the marker: flat colour, sticker outline when active ------------ */
   .quote-mark {
-    --mk: #fff0bf;
-    --mk-on: #ffc61a;
+    --mk: #f7eddd;
+    --mk-on: #edcf98;
     position: relative;
     background-color: var(--mk);
     color: var(--color-ink);
@@ -167,36 +125,35 @@
   }
 
   .quote-mark[data-label="Confirmed"] {
-    --mk: #edfbb9;
-    --mk-on: #c6f73a;
+    --mk: #e3ece2;
+    --mk-on: #c7ddc7;
   }
 
   .quote-mark[data-label="Unclear"] {
-    --mk: #ffe9a8;
-    --mk-on: #ffc61a;
+    --mk: #f7e8ca;
+    --mk-on: #edcf98;
   }
 
   .quote-mark[data-label="Missing"] {
-    --mk: #ffe1d9;
-    --mk-on: #ff5c3d;
+    --mk: #f6dcd7;
+    --mk-on: #ebc4bc;
   }
 
   .quote-mark[data-active="true"] {
     background-color: var(--mk-on);
     outline-color: var(--color-ink);
-    box-shadow: 3px 3px 0 var(--color-ink);
+    box-shadow: none;
   }
 
   /* keyboard access: highlights and cards are reachable by tab */
   .quote-mark:focus-visible {
     background-color: var(--mk-on);
     outline-color: var(--color-ink);
-    box-shadow: 3px 3px 0 var(--color-ink);
+    box-shadow: none;
   }
 
   .card-focus:focus-within {
-    box-shadow: 6px 6px 0 0 var(--color-blue);
-    translate: -2px -2px;
+    box-shadow: 0 0 0 2px var(--color-blue);
   }
 
   /* master switch for the animation layer (Motion off / reduced motion) */
@@ -225,31 +182,10 @@
     animation: march 0.7s linear infinite;
   }
 
-  .thin-scroll {
-    scrollbar-width: thin;
-    scrollbar-color: var(--color-ink) var(--color-cream);
-  }
-
-  .thin-scroll::-webkit-scrollbar {
-    width: 13px;
-    height: 13px;
-  }
-
-  .thin-scroll::-webkit-scrollbar-track {
-    background: var(--color-cream);
-    border-left: 3px solid var(--color-ink);
-  }
-
-  .thin-scroll::-webkit-scrollbar-thumb {
-    background: var(--color-ink);
-    border: 3px solid var(--color-cream);
-    border-radius: 999px;
-  }
-
-  .thin-scroll::-webkit-scrollbar-thumb:hover {
-    background: var(--color-blue);
-  }
-
+  .thin-scroll { scrollbar-width: thin; scrollbar-color: #b5b1a7 transparent; }
+  .thin-scroll::-webkit-scrollbar { width: 7px; height: 7px; }
+  .thin-scroll::-webkit-scrollbar-thumb { background: #c0bcb2; border-radius: 9px; }
+  .thin-scroll::-webkit-scrollbar-track { background: transparent; }
   /* ------------ wordmark letter wave (on hover) ------------ */
   .wordmark:hover .wave-letter {
     animation: wave-once 720ms ease-in-out both;
@@ -301,65 +237,13 @@
 }
 
 /* ------------ keyframes ------------ */
-@keyframes pop-rot {
-  0% {
-    opacity: 0;
-    transform: translateY(18px) scale(0.7) rotate(-9deg);
-  }
-  60% {
-    opacity: 1;
-    transform: translateY(-4px) scale(1.04) rotate(2deg);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
+@keyframes pop-rot { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
-@keyframes slam-left {
-  0% {
-    opacity: 0;
-    transform: translateX(-80px) rotate(-6deg);
-  }
-  65% {
-    opacity: 1;
-    transform: translateX(9px) rotate(1.5deg);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
+@keyframes slam-left { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
 
-@keyframes slam-right {
-  0% {
-    opacity: 0;
-    transform: translateX(80px) rotate(6deg);
-  }
-  65% {
-    opacity: 1;
-    transform: translateX(-9px) rotate(-1.5deg);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
+@keyframes slam-right { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: none; } }
 
-@keyframes drop-in {
-  0% {
-    opacity: 0;
-    transform: translateY(-60px) rotate(-2deg) scale(0.96);
-  }
-  60% {
-    opacity: 1;
-    transform: translateY(7px) rotate(0.6deg);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
+@keyframes drop-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 
 @keyframes wiggle {
   0%,
@@ -506,20 +390,7 @@
   }
 }
 
-@keyframes toast {
-  0% {
-    opacity: 0;
-    transform: translateY(70px) rotate(-7deg) scale(0.7);
-  }
-  60% {
-    opacity: 1;
-    transform: translateY(-9px) rotate(2.5deg) scale(1.05);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
+@keyframes toast { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 @keyframes blink-dot {
   50% {
@@ -662,3 +533,22 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+/* A single readable page flow, instead of independently trapped work columns. */
+.editorial-workspace { min-width:0; overflow-x:clip; }
+.editorial-title { font-family:var(--font-editorial); font-weight:450; letter-spacing:-.035em; }
+.editorial-section { animation: pop-rot 300ms cubic-bezier(.2,.8,.2,1) both; }
+.workspace-menu summary { list-style:none; cursor:pointer; }
+.workspace-menu summary::-webkit-details-marker { display:none; }
+.workspace-menu[open] summary { color:var(--color-blue); }
+.workspace-menu button { width:100%; justify-content:flex-start; }
+.workspace-nav { scrollbar-width:none; }
+.workspace-nav::-webkit-scrollbar { display:none; }
+.editorial-workspace .card-focus { border-left:3px solid #d3d1c7; }
+.editorial-workspace .card-focus:has(select option:checked[value="Unclear"]) { border-left-color:#b59154; }
+.editorial-workspace .card-focus:has(select option:checked[value="Missing"]) { border-left-color:#b77365; }
+.editorial-workspace .quote-mark { border-radius:3px; }
+.editorial-workspace select { max-width:100%; }
+.editorial-workspace .animate-float-slow { animation-iteration-count:1; }
+.editorial-workspace .animate-spin-wobble { animation-iteration-count:1; }
+.editorial-workspace .animate-wiggle-loop { animation-iteration-count:1; }

@@ -19,25 +19,24 @@ export interface JsonEnvelope {
   [key: string]: unknown;
 }
 
-/** Pulls the first balanced JSON object out of a model response. */
+/** Parse the complete response first. A fenced code sample inside a quoted
+ * requirement is ordinary data, not an outer response fence. */
 export function parseJsonObject(raw: string): JsonEnvelope | null {
   if (!raw) return null;
-  let text = raw.trim();
-  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence) text = fence[1].trim();
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start === -1 || end === -1 || end <= start) return null;
-  try {
-    const parsed: unknown = JSON.parse(text.slice(start, end + 1));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as JsonEnvelope;
-    }
-    if (Array.isArray(parsed)) return { points: parsed };
-    return null;
-  } catch {
-    return null;
-  }
+  const decode=(candidate:string):JsonEnvelope|null=>{
+    try {
+      let parsed:unknown=JSON.parse(candidate);
+      if(typeof parsed==="string")parsed=JSON.parse(parsed);
+      if(Array.isArray(parsed))return {points:parsed};
+      return parsed && typeof parsed==="object" ? parsed as JsonEnvelope : null;
+    } catch {return null;}
+  };
+  const text=raw.trim();
+  const direct=decode(text);if(direct)return direct;
+  const fence=text.match(/^```(?:json)?\s*([\s\S]*?)```\s*$/i);
+  if(fence){const result=decode(fence[1].trim());if(result)return result;}
+  const start=text.indexOf("{"),end=text.lastIndexOf("}");
+  return start>=0&&end>start?decode(text.slice(start,end+1)):null;
 }
 
 // Vercel environment variable names are case-sensitive. Accept the existing
@@ -152,8 +151,9 @@ async function callGroq(key: string, system: string, user: string): Promise<LlmC
       if (choice?.finish_reason === "length") {
         return groqFailure("output token limit reached; shorten the request");
       }
-      if (typeof text === "string" && Array.isArray(parseJsonObject(text)?.points)) {
-        return { text, mode: "groq", model };
+      const envelope=typeof text==="string"?parseJsonObject(text):null;
+      if (envelope && Array.isArray(envelope.points)) {
+        return { text:JSON.stringify(envelope), mode: "groq", model };
       }
       if (strict && !deadline.aborted) continue;
       return groqFailure("no valid points JSON returned; retry");
