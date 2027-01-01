@@ -14,7 +14,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { guardRequest } from "@/lib/request-guard";
 import { verifyBrief } from "@/lib/engine";
-import { callLLM, parseJsonObject } from "@/lib/llm";
+import { callLLM, hasModelKey, parseJsonObject } from "@/lib/llm";
 import { mockExtract } from "@/lib/mock";
 import { applyClientReply } from "@/lib/patch";
 import {
@@ -79,7 +79,7 @@ interface ReplyResponse {
   upgraded: number;
   added: number;
   resolved: number;
-  mode: "openai" | "gemini" | "mock";
+  mode: "groq" | "openai" | "gemini" | "mock";
   model: string;
   note?: string;
 }
@@ -132,7 +132,9 @@ export async function POST(request: Request): Promise<Response> {
       note = "Model returned no usable statements — used the deterministic reply extractor.";
     }
   } else {
-    note = "No model key configured (OPENAI_API_KEY / GEMINI_API_KEY) — used the deterministic reply extractor.";
+    note = hasModelKey()
+      ? "Configured AI provider unavailable — used the deterministic reply extractor."
+      : "No model key configured — used the deterministic reply extractor.";
   }
 
   if (!modelAnswered) {

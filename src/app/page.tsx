@@ -24,6 +24,8 @@ import {
   type Mood,
 } from "@/components/fx";
 import SourceColumn from "@/components/SourceColumn";
+import NegotiationStudio, { type StudioView } from "@/components/NegotiationStudio";
+import { emptyNegotiation, NegotiationSchema, StageSchema, event, type Negotiation } from "@/lib/negotiation";
 import { Btn, cn, type ReplyMeta, type SourceMeta } from "@/components/ui";
 import { rankQuestions } from "@/lib/engine";
 import { BaselineSchema, SourceRecordSchema, compareScope, proposalDraft, quoteVerdict, type ScopeBaseline, type SourceRecord } from "@/lib/scope";
@@ -36,6 +38,8 @@ import {
   uid,
   type Brief,
   type BriefPoint,
+  PointTypeSchema,
+  makePoint,
   type ChangeLogEntry,
 } from "@/lib/types";
 
@@ -44,6 +48,9 @@ type LeftTab = "request" | "reply";
 type Busy = "extract" | "reply" | null;
 
 const STORAGE_KEY = "briefready.workspace.v2";
+const PROJECTS_KEY = "briefready.projects.v1";
+const VIEWS: StudioView[] = ["Overview","Brief","Scope DNA","Negotiation","Client room","Black box","Delivery"];
+type Project = { id: string; name: string };
 
 interface StoredWorkspace {
   rawText: string;
@@ -56,12 +63,13 @@ interface StoredWorkspace {
   sourceSnapshot: string;
   replies: SourceRecord[];
   baselines: ScopeBaseline[];
+  negotiation: Negotiation;
 }
 
-function readStore(): StoredWorkspace | null {
+function readStore(storageKey: string): StoredWorkspace | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return null;
     const data = JSON.parse(raw) as Partial<StoredWorkspace>;
     const parsed = BriefSchema.safeParse(data.brief);
@@ -76,6 +84,7 @@ function readStore(): StoredWorkspace | null {
       replyMeta: (data.replyMeta as ReplyMeta | null) ?? null,
       sourceSnapshot: typeof data.sourceSnapshot === "string" ? data.sourceSnapshot : data.rawText ?? "",
       replies: (Array.isArray(data.replies) ? data.replies : []).flatMap(r => { const parsed = SourceRecordSchema.safeParse(r); return parsed.success ? [parsed.data] : []; }),
+      negotiation: NegotiationSchema.safeParse(data.negotiation).data ?? emptyNegotiation(),
       baselines: (Array.isArray(data.baselines) ? data.baselines : []).flatMap(b => { const parsed = BaselineSchema.safeParse(b); return parsed.success ? [parsed.data] : []; }),
     };
   } catch {
@@ -117,6 +126,27 @@ function fallbackCopy(text: string, done: () => void): void {
 }
 
 export default function HomePage() {
+  const [projects,setProjects]=useState<Project[]>([{id:"default",name:"My first project"}]);
+  const [active,setActive]=useState("default");
+  const [ready,setReady]=useState(false);
+  useEffect(()=>{const timer=window.setTimeout(()=>{try{const stored=JSON.parse(localStorage.getItem(PROJECTS_KEY)??"null");if(Array.isArray(stored?.projects)&&stored.projects.length){const valid=stored.projects.filter((p:Project)=>typeof p?.id==="string"&&typeof p?.name==="string");if(valid.length){setProjects(valid);setActive(valid.some((p:Project)=>p.id===stored.active)?stored.active:valid[0].id)}}}catch{}setReady(true)},0);return()=>clearTimeout(timer)},[]);
+  useEffect(()=>{if(ready)try{localStorage.setItem(PROJECTS_KEY,JSON.stringify({projects,active}))}catch{}},[ready,projects,active]);
+  const project=projects.find(p=>p.id===active)??projects[0];
+  function create(){const name=window.prompt("Project name");if(!name?.trim())return;const p={id:uid("project"),name:name.trim().slice(0,120)};setProjects(old=>[...old,p]);setActive(p.id)}
+  function rename(){const name=window.prompt("Rename project",project.name);if(name?.trim())setProjects(old=>old.map(p=>p.id===project.id?{...p,name:name.trim().slice(0,120)}:p))}
+  if(!ready)return <main className="min-h-dvh grid place-items-center bg-cream font-mono text-sm">Opening your workspace…</main>
+  return <Workspace key={project.id} project={project} projects={projects} onProject={setActive} onCreate={create} onRename={rename}/>;
+}
+
+function Workspace({project,projects,onProject,onCreate,onRename}:{project:Project;projects:Project[];onProject:(id:string)=>void;onCreate:()=>void;onRename:()=>void}) {
+  const storageKey=project.id==="default"?STORAGE_KEY:`${STORAGE_KEY}.${project.id}`;
+  const [view,setView]=useState<StudioView>("Overview");
+  const [negotiation,setNegotiation]=useState<Negotiation>(emptyNegotiation);
+  const [palette,setPalette]=useState(false);
+  const [newPoint,setNewPoint]=useState(false);
+  const [manualText,setManualText]=useState("");
+  const [manualType,setManualType]=useState<BriefPoint["type"]>("feature");
+  const [query,setQuery]=useState("");
   /* ---------------- state ---------------- */
   const [hydrated, setHydrated] = useState(false);
   const [rawText, setRawText] = useState("");
@@ -143,7 +173,7 @@ export default function HomePage() {
   const [flash, setFlash] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [burst, setBurst] = useState(0);
-  const [motion, setMotion] = useState(false);
+  const [motion, setMotion] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
   const [testsOpen, setTestsOpen] = useState(false);
   const [report, setReport] = useState<SelfTestReport | null>(null);
@@ -154,7 +184,7 @@ export default function HomePage() {
   useEffect(() => {
     // Read browser persistence after hydration, not during SSR.
     const timer = window.setTimeout(() => {
-    const stored = readStore();
+    const stored = readStore(storageKey);
     if (stored) {
       setRawText(stored.rawText);
       setReplyText(stored.replyText);
@@ -166,22 +196,23 @@ export default function HomePage() {
       setSourceSnapshot(stored.sourceSnapshot);
       setReplies(stored.replies);
       setBaselines(stored.baselines);
+      setNegotiation(stored.negotiation);
       if (stored.changelog.length > 0) setLogOpen(true);
     }
     try {
-      if (window.localStorage.getItem("briefready.motion") === "on") setMotion(true);
+      const pref=window.localStorage.getItem("briefready.motion.v2"); if(pref==="off")setMotion(false); else if(pref==="on")setMotion(true);
     } catch {
       /* ignore */
     }
     setHydrated(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [storageKey]);
 
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem("briefready.motion", motion ? "on" : "off");
+      window.localStorage.setItem("briefready.motion.v2", motion ? "on" : "off");
     } catch {
       /* ignore */
     }
@@ -196,11 +227,11 @@ export default function HomePage() {
       checked,
       changelog,
       sourceMeta,
-      replyMeta, sourceSnapshot, replies, baselines,
+      replyMeta, sourceSnapshot, replies, baselines, negotiation,
     };
     const timer = window.setTimeout(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      window.localStorage.setItem(storageKey, JSON.stringify(payload));
       setSavedAt(
         new Date().toLocaleTimeString("en-GB", {
           hour: "2-digit",
@@ -213,7 +244,7 @@ export default function HomePage() {
     }
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [hydrated, rawText, replyText, brief, checked, changelog, sourceMeta, replyMeta, sourceSnapshot, replies, baselines]);
+  }, [hydrated, rawText, replyText, brief, checked, changelog, sourceMeta, replyMeta, sourceSnapshot, replies, baselines, negotiation, storageKey]);
 
   useEffect(() => {
     if (!flash) return;
@@ -277,6 +308,7 @@ export default function HomePage() {
         const conflicts = data.conflicts ?? [];
         setBrief({ points, conflicts });
         setSourceSnapshot(text);
+        setNegotiation(n=>({...n,stage:"Understand",journal:[...n.journal,event("Request analyzed",`${points.length} extracted points`,"capture",uid("evt"))]}));
         setSourceMeta({ mode: data.mode ?? "mock", model: data.model ?? "—", note: data.note });
         setChangelog([]);
         setChecked([]);
@@ -331,6 +363,7 @@ export default function HomePage() {
       setBrief(data.brief ?? brief);
       setChangelog(prev => [...(data.changelog ?? []), ...prev]);
       setReplies(prev => [...prev, { id: sourceId, text: replyText, createdAt: new Date().toISOString() }]);
+      setNegotiation(n=>({...n,journal:[...n.journal,event("Client reply processed",`${data.changelog?.length??0} field changes`,"decision",uid("evt"))]}));
       setReplyMeta({
         upgraded: data.upgraded ?? 0,
         added: data.added ?? 0,
@@ -355,6 +388,7 @@ export default function HomePage() {
   }, [brief, replyText, sourceSnapshot, stale, busy, fire]);
 
   const updatePoint = useCallback((id: string, patch: Partial<BriefPoint>) => {
+    if(patch.label) setNegotiation(n=>({...n,journal:[...n.journal,event("Requirement reviewed",`${id}: ${patch.label}`,"decision",uid("evt"))]}));
     setBrief((prev) => ({
       ...prev,
       points: prev.points.map((p) => {
@@ -443,9 +477,18 @@ export default function HomePage() {
     }
   }, [brief, rawText, ranked, fire]);
 
+  function addManualPoint(text: string, type: BriefPoint["type"]="feature") {
+    if(!text.trim())return;
+    const point=makePoint({id:uid("manual"),type,text:text.trim(),label:"Unclear",userEdited:true,question:{text:`Confirm this scope item: ${text.trim()}`,priority:2,reason:"Operator-proposed requirement."}});
+    setBrief(prev=>({...prev,points:[...prev.points,point]}));
+    setNegotiation(n=>({...n,journal:[...n.journal,event("Scope point proposed",point.text,"scope",uid("evt"))]}));
+    setSelectedId(point.id);setTab("brief");setView("Brief");setNewPoint(false);setManualText("");
+  }
   function lockScope() {
     if (verdict.status !== "Ready to quote") return;
-    setBaselines(prev => [...prev, { version: (prev.at(-1)?.version ?? 0) + 1, createdAt: new Date().toISOString(), brief: structuredClone(brief), source: sourceSnapshot }]);
+    const nextVersion=(baselines.at(-1)?.version??0)+1;
+    setBaselines(prev => [...prev, { version: nextVersion, createdAt: new Date().toISOString(), brief: structuredClone(brief), source: sourceSnapshot }]);
+    setNegotiation(n=>({...n,stage:"Lock",criteria:n.criteria.map(c=>({...c,result:"Pending",evidence:""})),journal:[...n.journal,event("Scope baseline locked",`Version ${nextVersion}`,"scope",uid("evt"))]}));
     setScopeOpen(true);
     setFlash("Scope baseline saved locally. Client approval is still separate.");
   }
@@ -466,6 +509,8 @@ export default function HomePage() {
     if ((brief.points.length || baselines.length) && !window.confirm("Replace the current workspace with the bakery sample? Export it first if needed.")) return;
     setBaselines([]);
     setReplies([]);
+    setNegotiation(emptyNegotiation());
+    setView("Brief");
     setRawText(SAMPLE_BAKERY_TEXT);
     setReplyText("");
     setBrief(emptyBrief());
@@ -483,6 +528,7 @@ export default function HomePage() {
     setBaselines([]);
     setReplies([]);
     setSourceSnapshot("");
+    setNegotiation(emptyNegotiation());
     setRawText("");
     setReplyText("");
     setBrief(emptyBrief());
@@ -493,17 +539,19 @@ export default function HomePage() {
     setSelectedId(null);
     setLogOpen(false);
     try {
-      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(storageKey);
     } catch {
       /* ignore */
     }
     setSavedAt(null);
     setFlash("🧹 Workspace cleared — local copy removed.");
-  }, []);
+  }, [storageKey]);
 
   /* ---------------- keyboard shortcuts ---------------- */
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==="k") {e.preventDefault();setPalette(v=>!v);setQuery("");return;}
+      if (palette) {if(e.key==="Escape")setPalette(false);return;}
       const t = e.target as HTMLElement | null;
       const typing =
         !!t &&
@@ -559,7 +607,7 @@ export default function HomePage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [analyze, runReply, copyQuestions, copyBrief, runTests, helpOpen]);
+  }, [analyze, runReply, copyQuestions, copyBrief, runTests, helpOpen, palette]);
 
   const statusWord =
     busy === "extract"
@@ -636,10 +684,17 @@ export default function HomePage() {
           </div>
         </header>
 
+        <div className="brut animate-drop-in rounded-xl bg-white p-2 flex flex-wrap items-center gap-2">
+          <select aria-label="Active project" className="max-w-[220px] rounded-lg border-2 border-ink bg-cream px-2 py-1.5 font-bold text-sm" value={project.id} disabled={busy!==null} onChange={e=>onProject(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+          <Btn disabled={busy!==null} onClick={onCreate}>+ Project</Btn><button className="text-xs font-bold underline" onClick={onRename}>Rename</button>
+          <nav className="flex flex-1 flex-wrap gap-1" aria-label="Workspace sections">{VIEWS.map(v=><button key={v} aria-current={view===v?"page":undefined} onClick={()=>setView(v)} className={cn("rounded-lg border-2 px-2.5 py-1.5 text-sm font-bold transition-transform hover:-translate-y-0.5",view===v?"border-ink bg-yellow shadow-[2px_2px_0_var(--color-ink)]":"border-transparent hover:border-ink")}>{v}</button>)}</nav>
+          <Btn onClick={()=>{setPalette(true);setQuery("")}}>⌘ K</Btn>
+        </div>
+        <div className="flex flex-wrap items-center gap-1 px-1">{StageSchema.options.map((stage,i)=><button key={stage} className={cn("rounded-md px-2 py-1 text-[11px] font-mono uppercase font-bold",negotiation.stage===stage?"bg-ink text-white":"bg-white/50")} onClick={()=>{setNegotiation(n=>({...n,stage,journal:[...n.journal,event("Stage selected",stage,"project",uid("evt"))]}));setView((["Brief","Brief","Negotiation","Client room","Delivery","Delivery","Delivery"] as StudioView[])[i])}}>{i+1} · {stage}</button>)}</div>
         <p className="px-1 text-xs text-mute">Privacy: your workspace is saved locally; Analyze and Reply send text to the server and any configured AI provider. Avoid confidential data without permission.</p>
         {stale && <p role="alert" className="rounded-lg border-2 border-ink bg-yellow px-3 py-2 text-sm font-bold">Request changed. Re-analyze before applying replies or locking a scope.</p>}
         {/* ============ WORKSPACE ============ */}
-        <main className="grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-5">
+        {view==="Brief"?<main className="grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-5">
           <SourceColumn
             leftTab={leftTab}
             setLeftTab={setLeftTab}
@@ -678,10 +733,10 @@ export default function HomePage() {
             onCopyQuestions={copyQuestions}
             copied={copied}
           />
-        </main>
+        </main>:<main className="min-h-[55vh] lg:min-h-0 lg:flex-1 lg:overflow-hidden"><NegotiationStudio view={view} project={project.name} brief={brief} data={negotiation} setData={setNegotiation} baselines={baselines} source={sourceSnapshot} ranked={ranked} changelog={changelog} onView={setView} onInspect={id=>{setSelectedId(id);setTab("brief");setView("Brief")}} onLock={lockScope} onAddPoint={text=>addManualPoint(text)} onReply={text=>{setReplyText(text);setLeftTab("reply");setView("Brief")}} stale={stale} notify={setFlash}/></main>}
 
         {/* ============ ACTION BAR ============ */}
-        <footer className="brut shadow-lime animate-drop-in shrink-0 overflow-hidden rounded-[22px] bg-white [animation-delay:200ms]">
+        {view==="Brief"&&<footer className="brut shadow-lime animate-drop-in shrink-0 overflow-hidden rounded-[22px] bg-white [animation-delay:200ms]">
           {scopeOpen ? (
             <section className="thin-scroll max-h-[25vh] overflow-auto border-b-2 border-ink bg-cream p-4">
               <div className="flex items-center justify-between"><h2 className="font-extrabold">Scope baseline {baseline ? `v${baseline.version}` : "not locked"}</h2><button onClick={() => setScopeOpen(false)} aria-label="Close scope panel"><X size={18}/></button></div>
@@ -762,6 +817,7 @@ export default function HomePage() {
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2.5 px-4 py-3 sm:px-5">
+            <Btn tone="yellow" onClick={()=>setNewPoint(true)}>+ Requirement</Btn>
             <Btn tone="green" onClick={() => setScopeOpen(v => !v)}>Scope lock {baseline ? `v${baseline.version}` : ""}</Btn>
             <Btn onClick={() => setHistoryOpen(v => !v)}>Replies ({replies.length})</Btn>
             <Btn onClick={() => setLogOpen((v) => !v)} tone="lilac">
@@ -831,8 +887,11 @@ export default function HomePage() {
               {savedAt ? `Saved in this browser · ${savedAt}` : "localStorage idle"}
             </span>
           </div>
-        </footer>
+        </footer>}
+        {view!=="Brief"&&<footer className="flex items-center justify-between gap-3 rounded-xl border-2 border-ink bg-white px-3 py-2 text-xs"><span>{savedAt?"Saved locally · "+savedAt:"Local workspace"}</span><Btn tone={motion?"pink":"white"} onClick={()=>setMotion(v=>!v)}>{motion?"⚡ Motion on":"Motion off"}</Btn></footer>}
       </div>
+      {newPoint&&<div role="dialog" aria-modal="true" aria-label="Add requirement" className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4"><section className="brut w-full max-w-md rounded-2xl bg-white p-5"><h2 className="text-xl font-extrabold">Propose a scope item</h2><p className="text-xs text-mute">This starts as unclear until reviewed. It does not change a locked baseline.</p><select className="my-3 w-full rounded-lg border-2 border-ink p-2" value={manualType} onChange={e=>setManualType(PointTypeSchema.parse(e.target.value))}>{PointTypeSchema.options.map(t=><option key={t}>{t}</option>)}</select><textarea autoFocus className="w-full rounded-lg border-2 border-ink p-3" rows={4} value={manualText} onChange={e=>setManualText(e.target.value)} placeholder="What would be added or changed?"/><div className="mt-3 flex justify-end gap-2"><Btn onClick={()=>setNewPoint(false)}>Cancel</Btn><Btn tone="green" disabled={!manualText.trim()} onClick={()=>addManualPoint(manualText,manualType)}>Add proposal</Btn></div></section></div>}
+      {palette&&<div role="dialog" aria-modal="true" aria-label="Command palette" className="fixed inset-0 z-[100] grid place-items-start bg-black/40 p-4 pt-[15vh]" onClick={()=>setPalette(false)}><div className="brut w-full max-w-lg mx-auto rounded-2xl bg-white p-4" onClick={e=>e.stopPropagation()}><div className="flex items-center justify-between"><h2 className="font-extrabold">Go anywhere</h2><button onClick={()=>setPalette(false)} aria-label="Close command palette"><X size={18}/></button></div><input autoFocus value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search workspace…" className="mt-3 w-full rounded-lg border-2 border-ink px-3 py-2"/><div className="mt-2 space-y-1">{VIEWS.filter(v=>v.toLowerCase().includes(query.toLowerCase())).map(v=><button key={v} onClick={()=>{setView(v);setPalette(false)}} className="block w-full rounded-lg px-3 py-2 text-left font-bold hover:bg-yellow">{v}</button>)}</div></div></div>}
 
       {/* ============ TOAST ============ */}
       {flash ? (
