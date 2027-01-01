@@ -196,52 +196,47 @@ export function hasNegationRisk(text: string): boolean {
  *  - Confirmed/Unclear with a found quote → "verified" + exact quoteSpan.
  *  - Missing points are never verified (they are gaps by definition).
  */
+/** Check category-specific completeness, not just whether a keyword exists. */
+export function concreteStatement(type: BriefPoint["type"], text: string): boolean {
+  if (/\?|\b(?:maybe|perhaps|not sure|tbd|to be decided|not decided|not set|unsure|we.ll decide|will confirm|haven.t|hasn.t|not yet)\b/i.test(text)) return false;
+  if (type === "budget") return /(?:[₹£$€]\s*\d|\b(?:INR|USD|GBP|EUR|Rs\.?)\s*\d|\b\d[\d,.]*\s*(?:k|lakh|crore|rupees|dollars|pounds|euros)\b)/i.test(text) && !/\b(?:no budget|budget unknown|budget not)\b/i.test(text);
+  if (type === "date") return /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|\d+\s*(?:day|week|month)s?)\b|\b\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?\b/i.test(text);
+  return text.trim().length >= 5;
+}
+
+function surroundingClause(raw: string, span: QuoteSpan): string {
+  const prefix = raw.slice(0, span.start);
+  const suffix = raw.slice(span.end);
+  const left = prefix.search(/[^.!?;\n]*$/);
+  const right = suffix.search(/[.!?;\n]/);
+  return raw.slice(left < 0 ? 0 : left, right < 0 ? raw.length : span.end + right + 1).trim();
+}
+
 export function verifyBrief(rawText: string, points: BriefPoint[]): BriefPoint[] {
   return points.map((point) => {
-    if (point.label === "Missing") {
-      return {
-        ...point,
-        verification: "not_required",
-        quoteSpan: null,
-        negationRisk: point.quote ? hasNegationRisk(point.quote) : false,
-        verificationNote: point.verificationNote ?? null,
-      };
+    if (point.label === "Missing") return { ...point, quote: null, verification: "not_required", quoteSpan: null, negationRisk: false };
+    const span = point.quote ? findQuoteSpan(rawText, point.quote) : null;
+    const downgrade = (reason: string, quoteSpan: QuoteSpan | null = null): BriefPoint => ({
+      ...point, label: "Unclear", verification: "downgraded", quoteSpan,
+      verificationNote: reason, negationRisk: point.quote ? hasNegationRisk(point.quote) : false,
+      question: point.question ?? { text: `Can you clarify or confirm: "${point.text}"?`, priority: 2, reason },
+    });
+    if (!span) return downgrade(point.quote ? "Downgraded: Quote not found in client text" : "Downgraded: No verbatim quote provided");
+    const context = surroundingClause(rawText, span);
+    const quote = rawText.slice(span.start, span.end);
+    const negationRisk = hasNegationRisk(context);
+    if ((negationRisk && !hasNegationRisk(quote)) || (negationRisk && !hasNegationRisk(point.text))) {
+      return { ...downgrade("Negation in the source changes the meaning; review the full source sentence.", span), quote, negationRisk };
     }
-
-    if (!point.quote || !point.quote.trim()) {
-      const wasConfirmed = point.label === "Confirmed";
-      return {
-        ...point,
-        label: wasConfirmed ? ("Unclear" as GapLabel) : point.label,
-        verification: "downgraded",
-        quoteSpan: null,
-        negationRisk: false,
-        verificationNote: wasConfirmed
-          ? "Downgraded: No verbatim quote provided"
-          : "No quote supplied — cannot be confirmed verbatim",
-      };
+    if (point.label === "Confirmed" && !concreteStatement(point.type, quote)) {
+      return { ...downgrade("The source exists, but does not specify a concrete answer.", span), quote, negationRisk };
     }
-
-    const span = findQuoteSpan(rawText, point.quote);
-
-    if (!span) {
-      return {
-        ...point,
-        label: "Unclear" as GapLabel,
-        verification: "downgraded",
-        quoteSpan: null,
-        negationRisk: hasNegationRisk(point.quote),
-        verificationNote: "Downgraded: Quote not found in client text",
-      };
-    }
-
-    const grounded = rawText.slice(span.start, span.end);
-    return {
-      ...point,
-      verification: "verified",
-      quoteSpan: span,
-      negationRisk: hasNegationRisk(grounded),
+    // Automatic confirmation is the actual source wording, never the model's
+    // unsupported paraphrase. A human may subsequently edit/review it.
+    return { ...point, text: point.label === "Confirmed" ? quote : point.text,
+      quote, verification: "verified", quoteSpan: span, negationRisk,
       verificationNote: null,
+      question: point.label === "Confirmed" ? null : point.question ?? { text: `Can you clarify "${quote}"?`, priority: 2, reason: "Source is unclear." },
     };
   });
 }
@@ -312,7 +307,7 @@ function pointHaystack(point: BriefPoint): string {
 }
 
 function firstMatch(points: BriefPoint[], patterns: RegExp[]): BriefPoint | undefined {
-  return points.find((p) => patterns.some((re) => re.test(pointHaystack(p))));
+  return points.find((p) => p.quote && p.quoteSpan && !p.negationRisk && patterns.some((re) => re.test(pointHaystack(p))));
 }
 
 function sideFor(point: BriefPoint, rawText: string): ConflictSide {
@@ -449,8 +444,9 @@ export function rankQuestions(
     });
 
   points.forEach((point) => {
-    if (!point.question || point.label === "Confirmed") return;
-    const haystack = `${point.text} ${point.quote ?? ""} ${point.question.text}`.toLowerCase();
+    if (point.label === "Confirmed") return;
+    const question = point.question ?? { text: `Can you clarify "${point.text}"?`, reason: "Unresolved requirement", priority: 2 };
+    const haystack = `${point.text} ${point.quote ?? ""} ${question.text}`.toLowerCase();
     let priority = 4;
     if (point.label === "Missing") {
       priority =
@@ -458,13 +454,13 @@ export function rankQuestions(
           ? 2
           : 4;
     } else if (point.label === "Unclear") {
-      priority = STYLING_OR_URGENT.test(haystack) ? 3 : 4;
+      priority = ["deliverable", "date", "budget", "responsibility"].includes(point.type) ? 2 : STYLING_OR_URGENT.test(haystack) ? 3 : 4;
     }
     out.push({
       key: `point:${point.id}`,
       priority,
-      text: point.question.text,
-      reason: point.question.reason || `${point.label} · ${point.type}`,
+      text: question.text,
+      reason: question.reason || `${point.label} · ${point.type}`,
       kind: "point",
       refId: point.id,
     });

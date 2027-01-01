@@ -356,9 +356,9 @@ export function ConfettiBurst({ burst }: { burst: number }) {
 
   useEffect(() => {
     if (!burst) return;
-    setLive(burst);
+    const show = window.setTimeout(() => setLive(burst), 0);
     const t = window.setTimeout(() => setLive(0), 3100);
-    return () => window.clearTimeout(t);
+    return () => { window.clearTimeout(show); window.clearTimeout(t); };
   }, [burst]);
 
   if (!live) return null;

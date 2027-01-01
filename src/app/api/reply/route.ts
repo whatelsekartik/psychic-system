@@ -12,6 +12,7 @@
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { guardRequest } from "@/lib/request-guard";
 import { verifyBrief } from "@/lib/engine";
 import { callLLM, parseJsonObject } from "@/lib/llm";
 import { mockExtract } from "@/lib/mock";
@@ -28,7 +29,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const BodySchema = z.object({
-  currentPoints: z.array(BriefPointSchema),
+  currentPoints: z.array(BriefPointSchema).max(100),
+  sourceId: z.string().max(100).nullable().optional().default(null),
   replyText: z.string().min(1, "The reply is empty.").max(20_000, "Reply too long (20k chars max)."),
   originalText: z.string().max(40_000).optional().default(""),
   conflicts: z
@@ -42,6 +44,7 @@ const BodySchema = z.object({
         resolved: z.boolean(),
       }),
     )
+    .max(100)
     .optional()
     .default([]),
 });
@@ -85,7 +88,9 @@ function error(message: string, status: number): NextResponse {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(request: Request): Promise<NextResponse> {
+export async function POST(request: Request): Promise<Response> {
+  const limited = guardRequest(request);
+  if (limited) return limited;
   let body: z.infer<typeof BodySchema>;
   try {
     const json: unknown = await request.json();
@@ -95,13 +100,14 @@ export async function POST(request: Request): Promise<NextResponse> {
     return error(message, 400);
   }
 
-  const { currentPoints, replyText, originalText, conflicts } = body;
+  const { currentPoints, replyText, originalText, conflicts, sourceId } = body;
   const brief: Brief = { points: currentPoints, conflicts };
 
   let mode: ReplyResponse["mode"] = "mock";
   let model = "deterministic-heuristic";
   let note: string | undefined;
   let extracted: BriefPoint[] = [];
+  let modelAnswered = false;
 
   const completion = await callLLM(
     SYSTEM_PROMPT,
@@ -117,7 +123,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (completion) {
     const parsed = parseJsonObject(completion.text);
     const coerced = parsed ? coercePoints(parsed.points) : [];
-    if (coerced.length > 0) {
+    if (parsed && Array.isArray(parsed.points)) {
+      modelAnswered = true;
       mode = completion.mode;
       model = completion.model;
       extracted = coerced;
@@ -128,7 +135,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     note = "No model key configured (OPENAI_API_KEY / GEMINI_API_KEY) — used the deterministic reply extractor.";
   }
 
-  if (extracted.length === 0) {
+  if (!modelAnswered) {
     extracted = mockExtract(replyText);
   }
 
@@ -136,7 +143,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   // that is not verbatim in the reply is downgraded and can never upgrade a point.
   const verified = verifyBrief(replyText, extracted);
 
-  const patch = applyClientReply(brief, originalText, replyText, verified);
+  const patch = applyClientReply(brief, originalText, replyText, verified, sourceId);
 
   const result: ReplyResponse = {
     brief: patch.brief,

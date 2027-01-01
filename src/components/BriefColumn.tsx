@@ -158,8 +158,10 @@ function PointCard({
 
         {point.verification === "verified" ? (
           <Chip tone="white">
-            <ShieldCheck size={12} strokeWidth={3} /> verified
+            <ShieldCheck size={12} strokeWidth={3} /> source found
           </Chip>
+        ) : point.verification === "reviewed" ? (
+          <Chip tone="blue">Operator reviewed</Chip>
         ) : point.verification === "downgraded" ? (
           <Chip tone="red" title={point.verificationNote ?? undefined}>
             ↓ downgraded
@@ -809,7 +811,7 @@ export default function BriefColumn({
               <EmptyState
                 emoji="🎉"
                 title="Nothing left to ask"
-                body="Every point is confirmed and no conflicts are open — this brief is ready to quote."
+                body="No open questions here. Check the quote-readiness verdict before locking scope."
               />
             ) : (
               <ol className="mt-5 space-y-4">

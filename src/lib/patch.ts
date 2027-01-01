@@ -12,13 +12,12 @@
  *  - genuinely new, verbatim statements in the reply are appended
  *  - every change is recorded as a Before → After changelog entry
  */
-import { findQuoteSpan, hasNegationRisk, normalizeWithOffsetMap } from "./engine";
+import { findQuoteSpan, hasNegationRisk, concreteStatement, detectHeuristicConflicts, mergeConflicts } from "./engine";
 import type {
   Brief,
   BriefPoint,
   ChangeLogEntry,
   PatchResult,
-  QuoteSpan,
 } from "./types";
 import { cloneBrief, makePoint, uid } from "./types";
 
@@ -39,9 +38,6 @@ const SHORT_KEYS = new Set([
   "text", "logo", "page", "site", "web", "shop", "cart", "user", "date", "days",
 ]);
 
-const ANSWER_CUES =
-  /(?:\b(?:yes|yeah|yep|yup|correct|confirmed|right|absolutely|indeed|sounds good|perfect|great|fine|please|instead|actually|rather|will|we'll|i'll|send|share|by|before|after|deadline|budget|cost|price|asap|monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|month|january|february|march|april|june|july|august|september|october|november|december|no|not|never)\b|[£$€]|\b\d{4}\b)/i;
-
 /** Meaningful content words for a piece of text. */
 export function keywordsOf(text: string): string[] {
   const words = text
@@ -56,30 +52,6 @@ export function keywordsOf(text: string): string[] {
 
 function overlapCount(a: string[], b: string[]): number {
   return a.filter((k) => b.includes(k)).length;
-}
-
-/** Returns the sentence of `text` that contains `needle`, verbatim. */
-function sentenceContaining(text: string, needle: string): string | null {
-  const idx = text.toLowerCase().indexOf(needle.toLowerCase());
-  if (idx === -1) return null;
-  let start = 0;
-  for (let i = idx; i >= 0; i -= 1) {
-    const c = text[i];
-    if (c === "." || c === "!" || c === "?" || c === "\n") {
-      start = i + 1;
-      break;
-    }
-  }
-  let end = text.length;
-  for (let i = idx; i < text.length; i += 1) {
-    const c = text[i];
-    if (c === "." || c === "!" || c === "?" || c === "\n") {
-      end = i + 1;
-      break;
-    }
-  }
-  const sentence = text.slice(start, end).trim();
-  return sentence.length >= 3 ? sentence : null;
 }
 
 function entry(
@@ -104,11 +76,10 @@ export function applyClientReply(
   originalText: string,
   replyText: string,
   newExtractedPoints: BriefPoint[],
+  sourceId: string | null = null,
 ): PatchResult {
   const brief: Brief = cloneBrief(currentBrief);
   const changelog: ChangeLogEntry[] = [];
-  const replyNorm = normalizeWithOffsetMap(replyText).normalized;
-  const hasCue = ANSWER_CUES.test(replyText);
 
   let upgraded = 0;
   let added = 0;
@@ -130,42 +101,31 @@ export function applyClientReply(
 
   for (const point of openPoints) {
     const ownKeywords = keywordsOf(`${point.text} ${point.question?.text ?? ""}`);
-    let match: { quote: string; span: QuoteSpan } | null = null;
-
-    // (A) a confirmed statement lifted verbatim out of the reply
-    for (const candidate of newExtractedPoints) {
-      if (candidate.label !== "Confirmed" || !candidate.quote) continue;
-      const span = findQuoteSpan(replyText, candidate.quote);
-      if (!span) continue;
-      const candidateKeywords = keywordsOf(`${candidate.text} ${candidate.quote}`);
-      const overlap = overlapCount(candidateKeywords, ownKeywords);
-      if (overlap >= 1 && (candidate.type === point.type || overlap >= 2)) {
-        match = { quote: candidate.quote, span };
-        adopted.add(candidate.id);
-        break;
-      }
-    }
-
-    // (B) direct keyword evidence sitting in the reply itself
-    if (!match) {
-      const hits = ownKeywords.filter((k) => replyNorm.includes(k));
-      const strong = hits.length >= 2 || (hits.length >= 1 && hasCue);
-      if (strong && hits.length >= 0 && hits.length > 0) {
-        const sentence = sentenceContaining(replyText, hits[0]);
-        if (sentence) {
-          const span = findQuoteSpan(replyText, sentence);
-          if (span) match = { quote: sentence, span };
-        }
-      }
-    }
-
-    if (!match) continue;
+    const candidates = newExtractedPoints.filter(candidate => {
+      if (adopted.has(candidate.id) || candidate.type !== point.type || candidate.label !== "Confirmed" ||
+          !candidate.quote || !concreteStatement(candidate.type, candidate.quote) || !findQuoteSpan(replyText, candidate.quote)) return false;
+      const overlap = overlapCount(keywordsOf(candidate.quote), ownKeywords);
+      return ["budget", "date"].includes(point.type) || overlap >= 1;
+    });
+    // Do not infer an answer from a keyword in raw text, and don't reuse one
+    // answer across multiple questions. Ambiguous matches are reviewable.
+    if (candidates.length !== 1) continue;
+    const candidate = candidates[0];
+    const otherMatches = openPoints.filter(p => p.id !== point.id && p.type === point.type &&
+      (["budget", "date"].includes(p.type) || overlapCount(keywordsOf(candidate.quote!), keywordsOf(`${p.text} ${p.question?.text ?? ""}`)) >= 1));
+    if (otherMatches.length) continue;
+    const span = findQuoteSpan(replyText, candidate.quote!);
+    if (!span) continue;
+    adopted.add(candidate.id);
+    const match = { span };
 
     const before: BriefPoint = { ...point };
     const grounded = replyText.slice(match.span.start, match.span.end);
 
     const next: BriefPoint = {
       ...point,
+      text: grounded,
+      sourceId,
       label: "Confirmed",
       quote: grounded,
       quoteSpan: match.span,
@@ -176,6 +136,7 @@ export function applyClientReply(
       question: null,
     };
 
+    if (before.text !== grounded) changelog.push(entry(point, "text", `${shorten(point.text)} · answer`, before.text, grounded));
     if (before.label !== "Confirmed") {
       changelog.push(entry(point, "label", `${shorten(point.text)} · label`, before.label, "Confirmed"));
     }
@@ -208,32 +169,26 @@ export function applyClientReply(
     }
     const span = findQuoteSpan(replyText, candidate.quote);
     if (!span) continue;
-    const candidateKeywords = keywordsOf(`${candidate.text} ${candidate.quote}`);
-    const duplicate = brief.points.some((p) => {
-      const own = keywordsOf(`${p.text} ${p.quote ?? ""}`);
-      const overlap = overlapCount(candidateKeywords, own);
-      return overlap >= 2 || (overlap >= 1 && p.type === candidate.type);
-    });
-    if (duplicate) continue;
-
     const grounded = replyText.slice(span.start, span.end);
+    if (!concreteStatement(candidate.type, grounded)) continue;
+    if (brief.points.some(p => p.type === candidate.type && p.quote?.trim().toLowerCase() === grounded.trim().toLowerCase())) continue;
+    const previous = brief.points.find(p => p.type === candidate.type && p.label === "Confirmed" &&
+      (["budget", "date"].includes(p.type) || overlapCount(keywordsOf(p.quote ?? p.text), keywordsOf(grounded)) >= 1));
     const point = makePoint({
-      id: uid("rp"),
-      type: candidate.type,
-      text: candidate.text,
-      label: "Confirmed",
-      quote: grounded,
-      quoteSpan: span,
-      quoteSource: "reply",
-      verification: "verified",
-      negationRisk: hasNegationRisk(grounded),
-      question: null,
+      id: uid("rp"), type: candidate.type, text: grounded,
+      label: previous ? "Unclear" : "Confirmed",
+      quote: grounded, quoteSpan: span, sourceId, quoteSource: "reply",
+      verification: "verified", negationRisk: hasNegationRisk(grounded),
+      question: previous ? { text: `Does this replace the earlier requirement "${previous.text}", or add to it?`, priority: 1, reason: "Potential scope revision." } : null,
     });
     brief.points.push(point);
-    changelog.push(entry(point, "added", `${shorten(point.text)} · new`, "—", `Confirmed from reply — “${grounded}”`));
+    changelog.push(entry(point, "added", `${shorten(point.text)} · new`, "—", previous ? "Potential revision — review required" : `Confirmed from reply — “${grounded}”`));
     added += 1;
   }
 
+  // Preserve resolved decisions and surface new tensions from changed scope.
+  const detected = detectHeuristicConflicts(originalText, brief.points);
+  brief.conflicts = mergeConflicts(brief.conflicts, detected);
   return { brief, changelog, upgraded, added, resolved };
 }
 
