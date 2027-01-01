@@ -168,10 +168,10 @@ function PointCard({
 
         {point.negationRisk ? (
           <Chip
-            tone="orange"
-            title="This quote contains negating language — the requirement may be the opposite of what it appears to say."
+            tone={point.verification==="verified"?"cream":"orange"}
+            title={point.verification==="verified"?"The source includes an explicit exclusion or negative constraint. Its wording is preserved.":"The source may negate the extracted wording. Review the full sentence."}
           >
-            ⚠ negation risk
+            {point.verification==="verified"?"Exclusion preserved":"⚠ negation risk"}
           </Chip>
         ) : null}
 
