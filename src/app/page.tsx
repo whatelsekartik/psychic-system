@@ -16,6 +16,7 @@ import { ShortcutsOverlay } from "@/components/Shortcuts";
 import {
   ConfettiBurst,
   Mascot,
+  Wordmark,
   type Mood,
 } from "@/components/fx";
 import SourceColumn from "@/components/SourceColumn";
@@ -625,29 +626,28 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
   /* ---------------- render ---------------- */
   return (
     <div className={cn("editorial-workspace min-h-dvh bg-canvas lg:flex",!motion&&"motion-off")}>
-      <aside className="relative z-20 shrink-0 border-b border-line bg-[#efeee9] lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-[222px] lg:flex-col lg:border-b-0 lg:border-r">
+      <aside className="studio-rail relative z-20 shrink-0 border-b rail-rule lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-[222px] lg:flex-col lg:border-b-0 lg:border-r">
         <div className="flex min-w-0 items-center justify-between gap-3 px-4 py-4 lg:px-5 lg:py-7">
-          <button onClick={()=>setView("Overview")} aria-label="BriefReady overview" className="group flex items-center gap-2.5 text-left">
-            <span className="grid size-8 place-items-center rounded-md bg-ink text-white text-sm font-bold transition-transform group-hover:-rotate-6">br<span className="sr-only">BriefReady</span>.</span>
-            <span className="text-[21px] font-bold tracking-[-.07em]">briefready<span className="text-blue">.</span></span>
+          <button onClick={()=>setView("Overview")} aria-label="BriefReady overview" className="group flex items-center gap-2 text-left">
+            <span className="brand-mascot grid size-9 shrink-0 place-items-center overflow-visible text-white"><Mascot mood={mood} className="!size-9"/></span><span className="text-[19px]"><Wordmark/></span>
           </button>
-          <button aria-label="Command palette" onClick={()=>{setPalette(true);setQuery("")}} className="rounded-md border border-line bg-white/70 p-2 text-mute lg:hidden"><Command size={16}/></button>
+          <button aria-label="Command palette" onClick={()=>{setPalette(true);setQuery("")}} className="rounded-md border rail-rule bg-[#292929] p-2 text-white lg:hidden"><Command size={16}/></button>
         </div>
         <div className="mx-4 mb-2 flex min-w-0 gap-1.5 lg:mx-4 lg:mb-7">
-          <label className="min-w-0 flex-1"><span className="sr-only">Active project</span><select aria-label="Active project" className="w-full truncate rounded-md border border-line bg-white px-2.5 py-2 text-sm font-medium" value={project.id} disabled={busy!==null} onChange={e=>onProject(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          <button title="New project" aria-label="New project" disabled={busy!==null} onClick={onCreate} className="grid size-9 shrink-0 place-items-center rounded-md border border-line bg-white text-ink disabled:opacity-40"><Plus size={16}/></button>
+          <label className="min-w-0 flex-1"><span className="sr-only">Active project</span><select aria-label="Active project" className="w-full truncate rounded-md border rail-rule bg-[#242424] px-2.5 py-2 text-sm font-medium text-[#f5f2ea]" value={project.id} disabled={busy!==null} onChange={e=>onProject(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <button title="New project" aria-label="New project" disabled={busy!==null} onClick={onCreate} className="grid size-9 shrink-0 place-items-center rounded-md border rail-rule bg-[#292929] text-white disabled:opacity-40"><Plus size={16}/></button>
         </div>
         <nav aria-label="Workspace sections" className="workspace-nav flex gap-1 overflow-x-auto px-4 pb-3 lg:block lg:space-y-1 lg:overflow-visible lg:pb-0">
-          <p className="hidden px-2 pb-2 text-[10px] font-mono uppercase tracking-[.16em] text-mute lg:block">Workspace</p>
-          {sections.map(({name,icon:Icon},i)=><button key={name} aria-current={view===name?"page":undefined} onClick={()=>setView(name)} className={cn("flex shrink-0 items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-[13px] font-medium transition-colors lg:w-full",view===name?"bg-ink text-white":"text-[#5c5b54] hover:bg-white hover:text-ink",i===4&&"lg:mt-4")}><Icon size={16} strokeWidth={1.7}/>{name}{view===name&&<ChevronRight className="ml-auto hidden lg:block" size={14}/>}</button>)}
+          <p className="hidden px-2 pb-2 text-[10px] font-mono uppercase tracking-[.16em] text-[#99958e] lg:block">Workspace</p>
+          {sections.map(({name,icon:Icon},i)=><button key={name} aria-current={view===name?"page":undefined} onClick={()=>setView(name)} className={cn("rail-nav flex shrink-0 items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-[13px] font-medium lg:w-full",view===name?"bg-brand text-ink font-semibold":"text-[#c2bdb4] hover:bg-[#30302f] hover:text-white",i===4&&"lg:mt-4")}><Icon size={16} strokeWidth={1.7}/>{name}{view===name&&<ChevronRight className="ml-auto hidden lg:block" size={14}/>}</button>)}
         </nav>
         <div className="mt-auto hidden space-y-3 px-4 py-5 lg:block">
-          <div className="border-t border-line pt-4">
-            <button className="mb-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-sm text-mute hover:bg-white" onClick={()=>{setPalette(true);setQuery("")}}><span className="flex items-center gap-2"><Command size={15}/> Quick actions</span><kbd className="text-[10px]">⌘ K</kbd></button>
-            <button className="block w-full rounded-md px-2 py-2 text-left text-sm text-mute hover:bg-white" onClick={()=>setMotion(v=>!v)}>Motion <span className="float-right font-mono text-xs">{motion?"ON":"OFF"}</span></button>
-            <button className="block w-full rounded-md px-2 py-2 text-left text-sm text-mute hover:bg-white" onClick={()=>setHelpOpen(true)}>Keyboard shortcuts <span className="float-right">?</span></button>
+          <div className="border-t rail-rule pt-4">
+            <button className="mb-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-sm text-[#c2bdb4] hover:bg-[#30302f] hover:text-white" onClick={()=>{setPalette(true);setQuery("")}}><span className="flex items-center gap-2"><Command size={15}/> Quick actions</span><kbd className="text-[10px]">⌘ K</kbd></button>
+            <button className="block w-full rounded-md px-2 py-2 text-left text-sm text-[#c2bdb4] hover:bg-[#30302f] hover:text-white" onClick={()=>setMotion(v=>!v)}>Motion <span className="float-right font-mono text-xs">{motion?"ON":"OFF"}</span></button>
+            <button className="block w-full rounded-md px-2 py-2 text-left text-sm text-[#c2bdb4] hover:bg-[#30302f] hover:text-white" onClick={()=>setHelpOpen(true)}>Keyboard shortcuts <span className="float-right">?</span></button>
           </div>
-          <p title="This workspace is stored in this browser; not cloud-synced." className="flex items-center gap-2 px-2 text-xs text-mute"><CloudOff size={14}/> Local workspace</p>
+          <p title="This workspace is stored in this browser; not cloud-synced." className="flex items-center gap-2 px-2 text-xs text-[#aaa59e]"><CloudOff size={14}/> Local workspace</p>
         </div>
       </aside>
       <div className="min-w-0 flex-1 px-4 pb-8 sm:px-7 lg:px-7 xl:px-9">
@@ -655,11 +655,11 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
           <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line py-5 sm:py-7">
             <div className="min-w-0">
               <p className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-mute"><span>{project.name}</span><ChevronRight size={12}/><span className="text-ink">{view}</span></p>
-              <h1 className="editorial-title text-[clamp(34px,4vw,53px)] leading-none">{view==="Overview"?"Studio overview":view}</h1>
+              <h1 className="workspace-heading text-[clamp(34px,4vw,53px)] leading-none">{view==="Overview"?"Studio overview":view}<span className="text-brand">.</span></h1>
               <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-mute">{subtitles[view]}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {busy&&<span className="flex items-center gap-1.5"><Mascot mood={mood}/><span className="text-xs text-mute" role="status">{busy==="extract"?"Analyzing…":"Reading reply…"}</span></span>}
+              {busy&&<span className="flex items-center gap-1.5"><span className="brand-mascot"><Mascot mood={mood} className="!size-10"/></span><span className="text-xs text-mute" role="status">{busy==="extract"?"Analyzing…":"Reading reply…"}</span></span>}
               <div role="status" className={cn("flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium",verdict.status==="Ready to quote"?"bg-green-tint text-[#33573b]":verdict.status==="Not started"?"bg-cream text-mute":"bg-yellow-tint text-[#80501f]")} title={verdict.reasons.join("; ")}><span className="size-2 rounded-full bg-current" aria-hidden/>{verdict.status}</div>
               <details className="workspace-menu relative z-30" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false}}><summary aria-label="Project actions" className="flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-2 text-xs font-medium"><MoreHorizontal size={16}/> Actions</summary><div className="absolute right-0 top-10 grid min-w-48 gap-1 rounded-lg border border-line bg-white p-2 shadow-lg"><Btn disabled={busy!==null} onClick={loadSample}>Load sample: Bakery</Btn><Btn onClick={onRename}>Rename project</Btn><Btn disabled={busy!==null} onClick={clearAll}><Trash2 size={14}/> Clear workspace</Btn><Btn onClick={()=>setMotion(v=>!v)}>Motion {motion?"on":"off"}</Btn><Btn onClick={()=>setHelpOpen(true)}>Shortcuts</Btn><Btn onClick={runTests}>Self-test</Btn></div></details>
             </div>
@@ -667,7 +667,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
           <div className="mb-5 mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-mute">
               <span className="font-mono text-[10px] uppercase tracking-[.12em]">Stage</span>
-              <span className="font-semibold text-ink">{String(stageIndex+1).padStart(2,"0")} / 07 · {negotiation.stage}</span>
+              <span className="font-semibold text-ink">{String(stageIndex+1).padStart(2,"0")} / 07 · {negotiation.stage}</span><span aria-hidden className="ml-1 flex gap-[3px]">{StageSchema.options.map((st,i)=><span key={st} className={cn("h-1 w-2.5 rounded-sm",i<=stageIndex?"bg-brand":"bg-line")}/>)}</span>
               <details className="workspace-menu relative" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false}}><summary className="rounded px-2 py-1 hover:bg-white">Change</summary><div className="absolute left-0 top-7 z-30 grid w-44 gap-1 rounded-md border border-line bg-white p-2 shadow-lg">{StageSchema.options.map((stage,i)=><button key={stage} className="rounded px-2 py-1.5 text-left text-xs hover:bg-cream" onClick={()=>goStage(stage,i)}>{i+1} · {stage}</button>)}</div></details>
             </div>
             <p className="text-[11px] text-mute" title="Analyze and Reply send text to the configured AI provider. Do not submit confidential material without permission.">{savedAt?"Saved locally":"Stored in this browser"} · {brief.points.length} requirements · {confirmedCount} confirmed · {openConflicts} open conflicts</p>

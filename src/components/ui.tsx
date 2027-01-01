@@ -118,7 +118,7 @@ export function Btn({
       disabled={disabled}
       className={cn(
         "brut-xs lift press inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-[13px] font-semibold",
-        tone === "yellow" ? "bg-ink text-white" : SOLID[tone],
+        tone === "yellow" || tone==="blue" ? "bg-brand text-ink border-brand" : SOLID[tone],
         !disabled && wiggle && "animate-wiggle-loop",
 
         disabled && "cursor-not-allowed opacity-45",

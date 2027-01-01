@@ -249,7 +249,7 @@ function PointCard({
       {point.question && point.label !== "Confirmed" ? (
         <div className="relative mt-4 flex gap-2.5 rounded-xl border border-line bg-white p-3">
           <span className="absolute -top-[8px] left-7 size-3.5  border-l border-t border-line bg-white" />
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-blue text-white">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand text-ink">
             <MessageCircle size={15} strokeWidth={2.8} />
           </span>
           <div className="min-w-0">
@@ -434,7 +434,7 @@ function ConflictCard({
 
         <div className="relative mt-5 flex gap-2.5 rounded-xl border border-line bg-cream p-3">
           <span className="absolute -top-[8px] left-7 size-3.5  border-l border-t border-line bg-cream" />
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-blue text-white">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand text-ink">
             <MessageCircle size={15} strokeWidth={2.8} />
           </span>
           <div className="min-w-0">

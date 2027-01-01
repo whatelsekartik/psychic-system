@@ -176,7 +176,7 @@ function BoxBar({
     <div
       className={cn(
         "flex items-center justify-between border-b border-line px-3.5 py-1.5",
-        tone === "yellow" ? "bg-cream" : "bg-cream",
+        tone === "yellow" ? "bg-brand text-ink" : "bg-ink text-white",
       )}
     >
       <label htmlFor={htmlFor} className="font-mono text-[11.5px] font-bold uppercase tracking-wide">
@@ -353,8 +353,8 @@ export default function SourceColumn(props: SourceColumnProps) {
 
             {!rawText.trim() && !brief.points.length && (
               <div className="animate-pop-rot rounded-lg border border-line bg-cream p-5">
-                <p className="font-mono text-[10px] uppercase tracking-widest text-mute">01 / Capture</p>
-                <p className="editorial-title mt-3 text-3xl">Start with what was said.</p>
+                <div className="flex items-center justify-between"><p className="font-mono text-[10px] uppercase tracking-widest text-mute">01 / Capture</p><span className="animate-pop-rot grid size-10 place-items-center rounded-md bg-brand text-ink"><FileText size={22} strokeWidth={1.7}/></span></div>
+                <p className="workspace-heading mt-3 text-3xl">Start with what was said<span className="text-brand">.</span></p>
                 <p className="mt-2 text-sm leading-relaxed text-mute">Paste an email, a message or call notes. We separate evidence from decisions still needed. Use the Bakery sample in Actions for a quick tour.</p>
               </div>
             )}

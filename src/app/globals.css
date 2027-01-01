@@ -1,18 +1,20 @@
 @import "tailwindcss";
 
-/* Editorial workspace: quiet paper, type-led hierarchy and restrained clay.
+/* Editorial studio: ink, bright persimmon, warm paper, and purposeful motion.
  * The historical token names remain to keep semantic colors/backward compatibility. */
 @theme static {
-  --color-ink: #282824;
-  --color-canvas: #f4f3ef;
-  --color-cream: #f7f6f2;
-  --color-line: #deddd5;
-  --color-blue: #a74722;
-  --color-yellow: #f1e6d6;
+  --color-ink: #1b1b19;
+  --color-canvas: #f8f7f4;
+  --color-cream: #f2f0eb;
+  --color-line: #dcd8cf;
+  --color-blue: #b63f18;
+  --color-brand: #ff6534;
+  --color-rail: #171717;
+  --color-yellow: #f6dfb3;
   --color-green: #d8e7d9;
   --color-pink: #f2dfdb;
-  --color-orange: #efd8c4;
-  --color-lilac: #e9e7e0;
+  --color-orange: #ffd3bd;
+  --color-lilac: #e8e5de;
   --color-red: #f2d0ca;
   --color-blue-tint: #f6ebe2;
   --color-yellow-tint: #f9f2e6;
@@ -20,16 +22,16 @@
   --color-pink-tint: #f9edeb;
   --color-orange-tint: #f5e8db;
   --color-lilac-tint: #efeee9;
-  --color-mute: #66655e;
-  --font-display: "Inter", Arial, system-ui, sans-serif;
+  --color-mute: #625f58;
+  --font-display: "Bricolage Grotesque", "Inter", Arial, system-ui, sans-serif;
   --font-body: "Inter", Arial, system-ui, sans-serif;
   --font-editorial: "Newsreader", Georgia, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 
-  --animate-pop-rot: pop-rot 300ms cubic-bezier(.2,.8,.2,1) both;
-  --animate-slam-left: slam-left 320ms cubic-bezier(.2,.8,.2,1) both;
-  --animate-slam-right: slam-right 320ms cubic-bezier(.2,.8,.2,1) both;
-  --animate-drop-in: drop-in 340ms cubic-bezier(.2,.8,.2,1) both;
+  --animate-pop-rot: pop-rot 410ms cubic-bezier(.22,1,.36,1) both;
+  --animate-slam-left: slam-left 420ms cubic-bezier(.22,1,.36,1) both;
+  --animate-slam-right: slam-right 420ms cubic-bezier(.22,1,.36,1) both;
+  --animate-drop-in: drop-in 460ms cubic-bezier(.22,1,.36,1) both;
   --animate-wiggle: wiggle 520ms ease-in-out;
   --animate-wiggle-loop: wiggle-loop 3.4s ease-in-out infinite;
   --animate-jelly: jelly 700ms ease-out both;
@@ -536,8 +538,9 @@
 
 /* A single readable page flow, instead of independently trapped work columns. */
 .editorial-workspace { min-width:0; overflow-x:clip; }
-.editorial-title { font-family:var(--font-editorial); font-weight:450; letter-spacing:-.035em; }
-.editorial-section { animation: pop-rot 300ms cubic-bezier(.2,.8,.2,1) both; }
+.editorial-title { font-family:var(--font-editorial); font-weight:500; letter-spacing:-.038em; }
+.workspace-heading { font-family:var(--font-display); font-weight:800; letter-spacing:-.065em; }
+.editorial-section { animation: pop-rot 410ms cubic-bezier(.22,1,.36,1) both; }
 .workspace-menu summary { list-style:none; cursor:pointer; }
 .workspace-menu summary::-webkit-details-marker { display:none; }
 .workspace-menu[open] summary { color:var(--color-blue); }
@@ -552,3 +555,22 @@
 .editorial-workspace .animate-float-slow { animation-iteration-count:1; }
 .editorial-workspace .animate-spin-wobble { animation-iteration-count:1; }
 .editorial-workspace .animate-wiggle-loop { animation-iteration-count:1; }
+
+/* The rail and the studio cover carry the brand so the work area can stay calm. */
+.studio-rail { background:var(--color-rail); color:#f5f2ea; }
+.rail-rule { border-color:#363532; }
+.rail-nav { transition:background 180ms,color 180ms,translate 180ms; }
+.rail-nav:not([aria-current="page"]):hover { translate:2px 0; }
+.rail-nav[aria-current="page"] { position:relative; }
+.rail-nav[aria-current="page"]::before { content:""; position:absolute; left:-7px; top:7px; bottom:7px; width:3px; border-radius:2px; background:var(--color-brand); }
+.studio-cover { isolation:isolate; }
+.cover-paper { transform-box:fill-box; transform-origin:center; animation:paper-float 4.8s ease-in-out infinite; }
+.cover-paper-alt { transform-box:fill-box; transform-origin:center; animation:paper-float 5.4s ease-in-out infinite reverse; }
+.cover-heading { animation:cover-reveal .65s cubic-bezier(.22,1,.36,1) both; }
+.metric-number { font-feature-settings:"tnum"; animation:metric-reveal .6s cubic-bezier(.22,1,.36,1) both; }
+.editorial-workspace .brut-xs.lift:not(:disabled):hover { translate:0 -1px; }
+.editorial-workspace .brand-mascot .animate-float-slow { animation-iteration-count:infinite; }
+.editorial-workspace .brand-mascot .animate-wiggle-loop { animation-iteration-count:infinite; }
+@keyframes paper-float { 0%,100% {transform:translateY(0) rotate(0deg);} 50% {transform:translateY(-5px) rotate(2deg);} }
+@keyframes cover-reveal { from {opacity:0; transform:translateY(16px); clip-path:inset(0 0 100% 0);} to {opacity:1; transform:none; clip-path:inset(0);}}
+@keyframes metric-reveal { from { opacity:0; transform:translateY(8px); } to {opacity:1; transform:none;} }
