@@ -120,7 +120,7 @@ export async function POST(request: Request): Promise<Response> {
     )}\n\nCLIENT REPLY:\n"""\n${replyText}\n"""\n\nReturn the JSON object now.`,
   );
 
-  if (completion) {
+  if (completion && "text" in completion) {
     const parsed = parseJsonObject(completion.text);
     const coerced = parsed ? coercePoints(parsed.points) : [];
     if (parsed && Array.isArray(parsed.points)) {
@@ -132,7 +132,9 @@ export async function POST(request: Request): Promise<Response> {
       note = "Model returned no usable statements — used the deterministic reply extractor.";
     }
   } else {
-    note = hasModelKey()
+    note = completion && "failure" in completion
+      ? completion.failure + " — used deterministic processing."
+      : hasModelKey()
       ? "Configured AI provider unavailable — used the deterministic reply extractor."
       : "No model key configured — used the deterministic reply extractor.";
   }
