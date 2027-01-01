@@ -1,0 +1,790 @@
+"use client";
+
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Download,
+  HardDrive,
+  History,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import BriefColumn from "@/components/BriefColumn";
+import { SelfTestPanel } from "@/components/SelfTestPanel";
+import { ShortcutsOverlay } from "@/components/Shortcuts";
+import {
+  Backdrop,
+  Burst,
+  ClickSparks,
+  ConfettiBurst,
+  Mascot,
+  Ring,
+  Ticker,
+  Wordmark,
+  type Mood,
+} from "@/components/fx";
+import SourceColumn from "@/components/SourceColumn";
+import { Btn, cn, type ReplyMeta, type SourceMeta } from "@/components/ui";
+import { rankQuestions } from "@/lib/engine";
+import { questionsClipboard, toMarkdown, toPlainText } from "@/lib/export";
+import { SAMPLE_BAKERY_TEXT } from "@/lib/mock";
+import { runSelfTests, type SelfTestReport } from "@/lib/selftest";
+import {
+  BriefSchema,
+  emptyBrief,
+  uid,
+  type Brief,
+  type BriefPoint,
+  type ChangeLogEntry,
+} from "@/lib/types";
+
+type Tab = "brief" | "conflicts" | "checklist" | "questions";
+type LeftTab = "request" | "reply";
+type Busy = "extract" | "reply" | null;
+
+const STORAGE_KEY = "briefready.workspace.v2";
+
+interface StoredWorkspace {
+  rawText: string;
+  replyText: string;
+  brief: Brief;
+  checked: string[];
+  changelog: ChangeLogEntry[];
+  sourceMeta: SourceMeta | null;
+  replyMeta: ReplyMeta | null;
+}
+
+function readStore(): StoredWorkspace | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw) as Partial<StoredWorkspace>;
+    const parsed = BriefSchema.safeParse(data.brief);
+    if (!parsed.success) return null;
+    return {
+      rawText: typeof data.rawText === "string" ? data.rawText : "",
+      replyText: typeof data.replyText === "string" ? data.replyText : "",
+      brief: parsed.data,
+      checked: Array.isArray(data.checked) ? data.checked.filter((x) => typeof x === "string") : [],
+      changelog: Array.isArray(data.changelog) ? (data.changelog as ChangeLogEntry[]) : [],
+      sourceMeta: (data.sourceMeta as SourceMeta | null) ?? null,
+      replyMeta: (data.replyMeta as ReplyMeta | null) ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function download(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: `${mime};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function shortLabel(text: string, max = 34): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+function fallbackCopy(text: string, done: () => void): void {
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand("copy");
+    document.body.removeChild(area);
+    done();
+  } catch {
+    /* clipboard unavailable */
+  }
+}
+
+export default function HomePage() {
+  /* ---------------- state ---------------- */
+  const [hydrated, setHydrated] = useState(false);
+  const [rawText, setRawText] = useState("");
+  const [replyText, setReplyText] = useState("");
+  const [brief, setBrief] = useState<Brief>(emptyBrief);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [changelog, setChangelog] = useState<ChangeLogEntry[]>([]);
+  const [sourceMeta, setSourceMeta] = useState<SourceMeta | null>(null);
+  const [replyMeta, setReplyMeta] = useState<ReplyMeta | null>(null);
+
+  const [tab, setTab] = useState<Tab>("brief");
+  const [leftTab, setLeftTab] = useState<LeftTab>("request");
+  const [busy, setBusy] = useState<Busy>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [burst, setBurst] = useState(0);
+  const [motion, setMotion] = useState(true);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [testsOpen, setTestsOpen] = useState(false);
+  const [report, setReport] = useState<SelfTestReport | null>(null);
+
+  const fire = useCallback(() => setBurst((n) => n + 1), []);
+
+  /* ---------------- persistence ---------------- */
+  useEffect(() => {
+    const stored = readStore();
+    if (stored) {
+      setRawText(stored.rawText);
+      setReplyText(stored.replyText);
+      setBrief(stored.brief);
+      setChecked(stored.checked);
+      setChangelog(stored.changelog);
+      setSourceMeta(stored.sourceMeta);
+      setReplyMeta(stored.replyMeta);
+      if (stored.changelog.length > 0) setLogOpen(true);
+    }
+    try {
+      if (window.localStorage.getItem("briefready.motion") === "off") setMotion(false);
+    } catch {
+      /* ignore */
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      window.localStorage.setItem("briefready.motion", motion ? "on" : "off");
+    } catch {
+      /* ignore */
+    }
+  }, [hydrated, motion]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const payload: StoredWorkspace = {
+      rawText,
+      replyText,
+      brief,
+      checked,
+      changelog,
+      sourceMeta,
+      replyMeta,
+    };
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      setSavedAt(
+        new Date().toLocaleTimeString("en-GB", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        }),
+      );
+    } catch {
+      setSavedAt("unavailable");
+    }
+  }, [hydrated, rawText, replyText, brief, checked, changelog, sourceMeta, replyMeta]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const t = window.setTimeout(() => setFlash(null), 3800);
+    return () => window.clearTimeout(t);
+  }, [flash]);
+
+  /* ---------------- derived ---------------- */
+  const ranked = useMemo(
+    () => rankQuestions(brief.points, brief.conflicts),
+    [brief.points, brief.conflicts],
+  );
+  const activePointId = hoverId ?? selectedId;
+  const openConflicts = brief.conflicts.filter((c) => !c.resolved).length;
+  const confirmedCount = brief.points.filter((p) => p.label === "Confirmed").length;
+  const readiness = brief.points.length
+    ? Math.round((confirmedCount / brief.points.length) * 100)
+    : 0;
+  const mood: Mood = busy ? "busy" : brief.points.length > 0 ? "happy" : "idle";
+
+  const tickerItems = [
+    "Verbatim quotes only",
+    "Zero unverified confirmations",
+    `${brief.points.length} points on file`,
+    "Gaps flagged, never guessed",
+    `${ranked.length} questions to ask`,
+    "Conflicts caught early",
+    `${openConflicts} open conflict${openConflicts === 1 ? "" : "s"}`,
+    "Everything stays in your browser",
+    `${readiness}% ready`,
+  ];
+
+  /* ---------------- actions ---------------- */
+  const analyze = useCallback(
+    async (override?: string) => {
+      const text = (override ?? rawText).trim();
+      if (!text) {
+        setFlash("Paste a request first.");
+        return;
+      }
+      setBusy("extract");
+      try {
+        const res = await fetch("/api/extract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rawText: text }),
+        });
+        const data = (await res.json()) as {
+          points?: BriefPoint[];
+          conflicts?: Brief["conflicts"];
+          mode?: string;
+          model?: string;
+          note?: string;
+          error?: string;
+        };
+        if (!res.ok || data.error) throw new Error(data.error ?? "Extraction failed");
+
+        const points = data.points ?? [];
+        const conflicts = data.conflicts ?? [];
+        setBrief({ points, conflicts });
+        setSourceMeta({ mode: data.mode ?? "mock", model: data.model ?? "—", note: data.note });
+        setChangelog([]);
+        setChecked([]);
+        setReplyMeta(null);
+        setSelectedId(null);
+        setTab("brief");
+        setFlash(
+          `✨ ${points.length} points · ${points.filter((p) => p.label === "Confirmed").length} confirmed · ${conflicts.length} conflict${conflicts.length === 1 ? "" : "s"}`,
+        );
+      } catch (error) {
+        setFlash(`Analysis failed — ${error instanceof Error ? error.message : "unknown error"}`);
+      } finally {
+        setBusy(null);
+      }
+    },
+    [rawText],
+  );
+
+  const runReply = useCallback(async () => {
+    if (!replyText.trim()) {
+      setFlash("Paste the client's reply first.");
+      return;
+    }
+    setBusy("reply");
+    try {
+      const res = await fetch("/api/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPoints: brief.points,
+          conflicts: brief.conflicts,
+          replyText,
+          originalText: rawText,
+        }),
+      });
+      const data = (await res.json()) as {
+        brief?: Brief;
+        changelog?: ChangeLogEntry[];
+        upgraded?: number;
+        added?: number;
+        resolved?: number;
+        mode?: string;
+        model?: string;
+        note?: string;
+        error?: string;
+      };
+      if (!res.ok || data.error) throw new Error(data.error ?? "Reply loop failed");
+
+      setBrief(data.brief ?? brief);
+      setChangelog(data.changelog ?? []);
+      setReplyMeta({
+        upgraded: data.upgraded ?? 0,
+        added: data.added ?? 0,
+        resolved: data.resolved ?? 0,
+        mode: data.mode ?? "mock",
+        model: data.model ?? "—",
+        note: data.note,
+      });
+      setLogOpen(true);
+      const changes = data.changelog?.length ?? 0;
+      if (changes > 0) fire();
+      setFlash(
+        changes > 0
+          ? `🎉 Reply patched — ${changes} change${changes === 1 ? "" : "s"}`
+          : "Reply read — nothing matched the open questions",
+      );
+    } catch (error) {
+      setFlash(`Reply loop failed — ${error instanceof Error ? error.message : "unknown error"}`);
+    } finally {
+      setBusy(null);
+    }
+  }, [brief, replyText, rawText, fire]);
+
+  const updatePoint = useCallback((id: string, patch: Partial<BriefPoint>) => {
+    setBrief((prev) => ({
+      ...prev,
+      points: prev.points.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }));
+  }, []);
+
+  const toggleResolve = useCallback(
+    (id: string) => {
+      const target = brief.conflicts.find((c) => c.id === id);
+      if (!target) return;
+      const nextResolved = !target.resolved;
+      setBrief((prev) => ({
+        ...prev,
+        conflicts: prev.conflicts.map((c) =>
+          c.id === id ? { ...c, resolved: nextResolved } : c,
+        ),
+      }));
+      setChangelog((log) => [
+        {
+          id: uid("chg"),
+          pointId: null,
+          title: `Conflict · ${shortLabel(target.summary)}`,
+          field: "conflict",
+          before: target.resolved ? "resolved" : "open",
+          after: nextResolved ? "resolved" : "reopened",
+        },
+        ...log,
+      ]);
+      if (nextResolved && brief.conflicts.every((c) => c.id === id || c.resolved)) {
+        fire();
+        setFlash("🕊️ Every conflict resolved!");
+      }
+    },
+    [brief.conflicts, fire],
+  );
+
+  const toggleChecked = useCallback(
+    (id: string) => {
+      const ids = brief.points
+        .filter((p) => p.type === "deliverable" || p.type === "feature")
+        .map((p) => p.id);
+      const adding = !checked.includes(id);
+      const next = adding ? [...checked, id] : checked.filter((x) => x !== id);
+      setChecked(next);
+      if (adding && ids.length > 0 && ids.every((x) => next.includes(x))) {
+        fire();
+        setFlash("🚀 Checklist complete — ship it!");
+      }
+    },
+    [brief.points, checked, fire],
+  );
+
+  const copyQuestions = useCallback(() => {
+    const text = questionsClipboard(ranked, 5);
+    const done = () => {
+      setCopied(true);
+      fire();
+      setFlash("📋 Top 5 questions copied to the clipboard.");
+      window.setTimeout(() => setCopied(false), 1800);
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    } else {
+      fallbackCopy(text, done);
+    }
+  }, [ranked, fire]);
+
+  const copyBrief = useCallback(() => {
+    const text = toMarkdown(brief, rawText, ranked);
+    const done = () => {
+      fire();
+      setFlash("📋 Brief copied as Markdown.");
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    } else {
+      fallbackCopy(text, done);
+    }
+  }, [brief, rawText, ranked, fire]);
+
+  const runTests = useCallback(() => {
+    const r = runSelfTests();
+    setReport(r);
+    setTestsOpen(true);
+    if (r.failed === 0) {
+      fire();
+      setFlash(`🧪 ${r.passed}/${r.total} engine checks passing`);
+    } else {
+      setFlash(`🧪 ${r.failed} engine check${r.failed === 1 ? "" : "s"} failing — see the panel`);
+    }
+  }, [fire]);
+
+  const loadSample = useCallback(() => {
+    setRawText(SAMPLE_BAKERY_TEXT);
+    setReplyText("");
+    setBrief(emptyBrief());
+    setChangelog([]);
+    setChecked([]);
+    setReplyMeta(null);
+    setSelectedId(null);
+    setLeftTab("request");
+    setFlash("🥐 Sample loaded — analyzing the bakery request…");
+    void analyze(SAMPLE_BAKERY_TEXT);
+  }, [analyze]);
+
+  const clearAll = useCallback(() => {
+    setRawText("");
+    setReplyText("");
+    setBrief(emptyBrief());
+    setChangelog([]);
+    setChecked([]);
+    setSourceMeta(null);
+    setReplyMeta(null);
+    setSelectedId(null);
+    setLogOpen(false);
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    setSavedAt(null);
+    setFlash("🧹 Workspace cleared — local copy removed.");
+  }, []);
+
+  /* ---------------- keyboard shortcuts ---------------- */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const t = e.target as HTMLElement | null;
+      const typing =
+        !!t &&
+        (t.tagName === "INPUT" ||
+          t.tagName === "TEXTAREA" ||
+          t.tagName === "SELECT" ||
+          t.isContentEditable);
+      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === "?") {
+        e.preventDefault();
+        setHelpOpen((v) => !v);
+        return;
+      }
+      if (e.key === "Escape") {
+        setHelpOpen(false);
+        setTestsOpen(false);
+        return;
+      }
+      if (helpOpen) return;
+
+      const k = e.key.toLowerCase();
+      if (k === "a") {
+        e.preventDefault();
+        void analyze();
+      } else if (k === "r") {
+        e.preventDefault();
+        void runReply();
+      } else if (k === "c") {
+        e.preventDefault();
+        copyQuestions();
+      } else if (k === "b") {
+        e.preventDefault();
+        copyBrief();
+      } else if (k === "l") {
+        e.preventDefault();
+        setLogOpen((v) => !v);
+      } else if (k === "t") {
+        e.preventDefault();
+        runTests();
+      } else if (k === "m") {
+        e.preventDefault();
+        setMotion((v) => !v);
+      } else if (e.key === "1") {
+        setTab("brief");
+      } else if (e.key === "2") {
+        setTab("conflicts");
+      } else if (e.key === "3") {
+        setTab("checklist");
+      } else if (e.key === "4") {
+        setTab("questions");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [analyze, runReply, copyQuestions, copyBrief, runTests, helpOpen]);
+
+  const statusWord =
+    busy === "extract"
+      ? "Analyzing…"
+      : busy === "reply"
+        ? "Reading reply…"
+        : brief.points.length > 0
+          ? "Brief ready"
+          : "Waiting for a request";
+
+  /* ---------------- render ---------------- */
+  return (
+    <div
+      className={cn(
+        "relative flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden",
+        !motion && "motion-off",
+      )}
+    >
+      <Backdrop />
+      <Ticker items={tickerItems} />
+
+      <div className="relative z-10 flex flex-1 flex-col gap-4 p-3 sm:p-4 lg:min-h-0 lg:overflow-hidden lg:p-5">
+        {/* ============ TOP BAR ============ */}
+        <header className="brut shadow-lime animate-drop-in relative flex shrink-0 flex-wrap items-center gap-x-5 gap-y-3 rounded-[22px] bg-white px-4 py-3 sm:px-5">
+          <div className="flex items-center gap-4">
+            <Mascot mood={mood} />
+            <div className="min-w-0">
+              <h1 className="text-[clamp(22px,2.7vw,34px)]">
+                <Wordmark />
+              </h1>
+              <p className="mt-2 hidden font-mono text-[11.5px] font-bold uppercase tracking-wider text-mute sm:block">
+                Messy client request in → verified brief out
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 lg:ml-auto">
+            <div
+              className="brut-xs relative flex items-center gap-3 rounded-xl bg-lilac py-1.5 pl-1.5 pr-4"
+              title="Share of points confirmed verbatim"
+            >
+              {readiness === 100 ? (
+                <Burst color="yellow" className="absolute -right-5 -top-6 z-20 size-[60px] rotate-12">
+                  Ready!
+                </Burst>
+              ) : null}
+              <Ring pct={readiness} size={54} />
+              <span className="font-mono text-[11px] font-bold uppercase leading-tight">
+                <span className="block font-display text-[12.5px]">Readiness</span>
+                {confirmedCount}/{brief.points.length} confirmed · {openConflicts} open conflict
+                {openConflicts === 1 ? "" : "s"}
+              </span>
+            </div>
+
+            <span
+              role="status"
+              className="brut-xs inline-flex items-center gap-2.5 rounded-xl bg-white px-3.5 py-2.5 font-mono text-[11.5px] font-bold uppercase"
+            >
+              <span
+                className={cn(
+                  "size-3.5 border-2 border-ink",
+                  busy
+                    ? "animate-blink-dot bg-orange"
+                    : brief.points.length
+                      ? "bg-green"
+                      : "bg-white",
+                )}
+                aria-hidden
+              />
+              {statusWord}
+            </span>
+
+            <Btn
+              tone="yellow"
+              onClick={loadSample}
+              disabled={busy !== null}
+              wiggle={!rawText && !brief.points.length}
+            >
+              <span aria-hidden>🥐</span> Load Sample: Bakery
+            </Btn>
+            <Btn onClick={clearAll} disabled={busy !== null} title="Clear the workspace">
+              <Trash2 size={15} strokeWidth={2.8} />
+              Clear
+            </Btn>
+          </div>
+        </header>
+
+        {/* ============ WORKSPACE ============ */}
+        <main className="grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-5">
+          <SourceColumn
+            leftTab={leftTab}
+            setLeftTab={setLeftTab}
+            rawText={rawText}
+            setRawText={setRawText}
+            replyText={replyText}
+            setReplyText={setReplyText}
+            brief={brief}
+            activePointId={activePointId}
+            onHoverPoint={setHoverId}
+            onSelectPoint={(id) => setSelectedId((prev) => (prev === id ? null : id))}
+            onAnalyze={() => void analyze()}
+            onRunReply={() => void runReply()}
+            onSuggestReply={(text) => {
+              setReplyText(text);
+              setFlash("💬 Demo reply pasted — run the loop.");
+            }}
+            busy={busy}
+            sourceMeta={sourceMeta}
+            replyMeta={replyMeta}
+            lastChangelogCount={changelog.length}
+          />
+
+          <BriefColumn
+            brief={brief}
+            tab={tab}
+            setTab={setTab}
+            activePointId={activePointId}
+            onHoverPoint={setHoverId}
+            onSelectPoint={(id) => setSelectedId((prev) => (prev === id ? null : id))}
+            onUpdatePoint={updatePoint}
+            onResolveConflict={toggleResolve}
+            checked={checked}
+            onToggleChecked={toggleChecked}
+            ranked={ranked}
+            onCopyQuestions={copyQuestions}
+            copied={copied}
+          />
+        </main>
+
+        {/* ============ ACTION BAR ============ */}
+        <footer className="brut shadow-lime animate-drop-in shrink-0 overflow-hidden rounded-[22px] bg-white [animation-delay:200ms]">
+          {logOpen ? (
+            <div className="thin-scroll max-h-[20vh] overflow-y-auto border-b-[3px] border-ink bg-cream px-4 py-3 sm:px-5">
+              <div className="flex items-center gap-2.5">
+                <span className="brut-xs flex size-9 items-center justify-center rounded-lg bg-lilac">
+                  <History size={16} strokeWidth={2.8} />
+                </span>
+                <h2 className="text-[19px] font-extrabold tracking-tight">Change log</h2>
+                <span className="rounded-full border-2 border-ink bg-white px-2.5 py-0.5 font-mono text-[11.5px] font-bold uppercase">
+                  before → after · {changelog.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setLogOpen(false)}
+                  className="brut-xs lift press ml-auto flex size-9 items-center justify-center rounded-lg bg-white"
+                  aria-label="Close change log"
+                >
+                  <X size={16} strokeWidth={3} />
+                </button>
+              </div>
+              {changelog.length === 0 ? (
+                <p className="mt-3 rounded-xl border-[2.5px] border-dashed border-ink bg-white px-4 py-3 text-[14px] font-semibold text-mute">
+                  Nothing changed yet. Run the client reply loop and every upgrade, resolution and
+                  addition shows up here with its before → after state. 📝
+                </p>
+              ) : (
+                <ul className="mt-3 space-y-2.5">
+                  {changelog.map((entry, i) => (
+                    <li
+                      key={entry.id}
+                      style={{ animationDelay: `${Math.min(i, 8) * 60}ms` }}
+                      className="brut-xs animate-slam-right grid gap-x-4 gap-y-1 rounded-xl bg-white px-3.5 py-2.5 sm:grid-cols-[minmax(0,210px)_minmax(0,1fr)]"
+                    >
+                      <span className="text-[13px] font-extrabold">{entry.title}</span>
+                      <span className="text-[13px] leading-[2]">
+                        <span className="rounded-md border-2 border-ink bg-pink-tint px-2 py-0.5 font-mono text-[12px] line-through decoration-2">
+                          {entry.before}
+                        </span>
+                        <ArrowRight
+                          size={15}
+                          strokeWidth={3.5}
+                          className="mx-1.5 inline text-blue"
+                          aria-hidden
+                        />
+                        <span className="rounded-md border-2 border-ink bg-green-tint px-2 py-0.5 font-mono text-[12px] font-bold">
+                          {entry.after}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
+
+          {testsOpen && report ? (
+          <SelfTestPanel report={report} onClose={() => setTestsOpen(false)} />
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-2.5 px-4 py-3 sm:px-5">
+            <Btn onClick={() => setLogOpen((v) => !v)} tone="lilac">
+              <History size={15} strokeWidth={2.8} />
+              {logOpen ? "Hide change log" : "Change log"}
+              <span className="rounded-full border-2 border-ink bg-white px-1.5 py-px font-mono text-[11px] leading-tight">
+                {changelog.length}
+              </span>
+            </Btn>
+            <Btn
+              onClick={() => {
+                download("briefready-brief.md", toMarkdown(brief, rawText, ranked), "text/markdown");
+                setFlash("⬇️ Exported briefready-brief.md");
+              }}
+              disabled={brief.points.length === 0}
+            >
+              <Download size={15} strokeWidth={2.8} />
+              Export Markdown
+            </Btn>
+            <Btn
+              onClick={() => {
+                download("briefready-summary.txt", toPlainText(brief, rawText, ranked), "text/plain");
+                setFlash("⬇️ Exported briefready-summary.txt");
+              }}
+              disabled={brief.points.length === 0}
+            >
+              <Download size={15} strokeWidth={2.8} />
+              Export Text
+            </Btn>
+            <Btn onClick={copyQuestions} disabled={ranked.length === 0}>
+              {copied ? <Check size={15} strokeWidth={3.5} /> : <Copy size={15} strokeWidth={2.8} />}
+              {copied ? "Copied!" : "Copy questions"}
+            </Btn>
+            <Btn onClick={copyBrief} disabled={brief.points.length === 0} title="Copy the whole brief as Markdown">
+              <Copy size={15} strokeWidth={2.8} />
+              Copy brief
+            </Btn>
+            <Btn onClick={runTests} tone={report && report.failed === 0 ? "green" : "white"}>
+              <span aria-hidden>🧪</span>
+              {report ? `Self-test ${report.passed}/${report.total}` : "Self-test"}
+            </Btn>
+            <Btn
+              onClick={() => setMotion((v) => !v)}
+              tone={motion ? "pink" : "white"}
+              title="Toggle animations"
+            >
+              <span aria-hidden>{motion ? "⚡" : "🛑"}</span>
+              Motion {motion ? "on" : "off"}
+            </Btn>
+            <Btn onClick={() => setHelpOpen(true)} title="Keyboard shortcuts">
+              <span aria-hidden>⌨️</span>
+              ?
+            </Btn>
+
+            <span
+              className="brut-xs ml-auto inline-flex items-center gap-2.5 rounded-xl bg-cream px-3.5 py-2 font-mono text-[11.5px] font-bold uppercase"
+              title="Everything you paste stays in this browser — nothing is sent anywhere except the analysis call."
+            >
+              <HardDrive size={14} strokeWidth={2.8} aria-hidden />
+              <span
+                className={cn(
+                  "size-3 border-2 border-ink",
+                  savedAt ? "animate-blink-dot bg-green" : "bg-white",
+                )}
+                aria-hidden
+              />
+              {savedAt ? `Saved in this browser · ${savedAt}` : "localStorage idle"}
+            </span>
+          </div>
+        </footer>
+      </div>
+
+      {/* ============ TOAST ============ */}
+      {flash ? (
+        <div
+          key={flash}
+          role="status"
+          aria-live="polite"
+          className="brut-sm shadow-lime animate-toast pointer-events-none fixed bottom-24 left-1/2 z-[90] max-w-[92vw] -translate-x-1/2 rounded-xl bg-yellow px-5 py-2.5 text-[14px] font-extrabold"
+        >
+          {flash}
+        </div>
+      ) : null}
+
+      <ConfettiBurst burst={burst} />
+      <ClickSparks />
+      <ShortcutsOverlay open={helpOpen} onClose={() => setHelpOpen(false)} />
+    </div>
+  );
+}

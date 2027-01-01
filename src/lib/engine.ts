@@ -1,0 +1,478 @@
+/**
+ * BriefReady — pure deterministic verification engine.
+ *
+ * Zero UI, zero network, zero side effects. Every function here is a total
+ * function over plain data, which makes the whole verification story unit
+ * testable in isolation:
+ *
+ *   normalizeWithOffsetMap → index-preserving normalisation
+ *   findQuoteSpan          → verbatim grounding of a claim in the source
+ *   verifyBrief            → force-downgrade anything that cannot be grounded
+ *   detectHeuristicConflicts → rule based clash detection
+ *   rankQuestions          → editorial priority ranking
+ */
+import type {
+  BriefPoint,
+  ConflictItem,
+  ConflictSide,
+  GapLabel,
+  RankedQuestion,
+  QuoteSpan,
+} from "./types";
+import { makeConflict } from "./types";
+
+/* ------------------------------------------------------------------ *
+ * 1. Normalisation with an offset map
+ * ------------------------------------------------------------------ */
+
+export interface NormalizedText {
+  /** Lower-cased, de-quoted, whitespace-collapsed copy. */
+  normalized: string;
+  /** offsets[i] = index in the RAW string of the character that produced normalized[i]. */
+  offsets: number[];
+}
+
+/** Curly / typographic characters folded onto their ASCII equivalents. */
+const CHAR_MAP: Record<string, string> = {
+  "\u2018": "'", // ‘
+  "\u2019": "'", // ’
+  "\u201A": "'", // ‚
+  "\u201B": "'", // ‛
+  "\u2032": "'", // ′
+  "\u201C": '"', // “
+  "\u201D": '"', // ”
+  "\u201E": '"', // „
+  "\u2033": '"', // ″
+  "\u00AB": '"', // «
+  "\u00BB": '"', // »
+  "\u2039": "'", // ‹
+  "\u203A": "'", // ›
+  "\u2013": "-", // –
+  "\u2014": "-", // —
+  "\u2212": "-", // −
+  "\u00AD": "", // soft hyphen
+  "\u2026": "...", // …
+  "\u00A0": " ", // nbsp
+  "\u2000": " ",
+  "\u2001": " ",
+  "\u2002": " ",
+  "\u2003": " ",
+  "\u2004": " ",
+  "\u2005": " ",
+  "\u2006": " ",
+  "\u2007": " ",
+  "\u2008": " ",
+  "\u2009": " ",
+  "\u200A": " ",
+  "\u200B": "", // zero width space
+  "\u200C": "",
+  "\u200D": "",
+  "\u2060": "",
+  "\uFEFF": "",
+};
+
+const isWhitespace = (ch: string): boolean => ch === " " || ch === "\n" || ch === "\t" || ch === "\r" || /\s/.test(ch);
+
+/**
+ * Lower-cases, folds curly quotes/dashes, collapses every run of whitespace
+ * into a single space and records — for every surviving character — the exact
+ * index in the raw string it came from.
+ */
+export function normalizeWithOffsetMap(rawText: string): NormalizedText {
+  const out: string[] = [];
+  const offsets: number[] = [];
+
+  let pendingSpace = false;
+  let spaceIdx = 0;
+
+  const emit = (chars: string, rawIdx: number): void => {
+    for (const c of chars) {
+      out.push(c);
+      offsets.push(rawIdx);
+    }
+  };
+
+  let i = 0;
+  // Never emit a leading space (keeps offsets honest for trimmed quotes).
+  while (i < rawText.length && isWhitespace(rawText[i])) i += 1;
+
+  for (; i < rawText.length; i += 1) {
+    const ch = rawText[i];
+    if (isWhitespace(ch)) {
+      if (out.length > 0 && !pendingSpace) {
+        pendingSpace = true;
+        spaceIdx = i;
+      }
+      continue;
+    }
+    if (pendingSpace) {
+      out.push(" ");
+      offsets.push(spaceIdx);
+      pendingSpace = false;
+    }
+    if (ch.charCodeAt(0) < 32) continue;
+    const mapped = CHAR_MAP[ch] ?? ch;
+    const lower = mapped.toLowerCase();
+    if (lower.length === 0) continue;
+    emit(lower, i);
+  }
+
+  return { normalized: out.join(""), offsets };
+}
+
+/* ------------------------------------------------------------------ *
+ * 2. Verbatim quote grounding
+ * ------------------------------------------------------------------ */
+
+/**
+ * Finds `quote` inside `rawText`, tolerating only the normalisation above
+ * (case, curly quotes, whitespace runs). Returns exact raw offsets, or null
+ * when the string simply is not there — no fuzzy matching, ever.
+ */
+export function findQuoteSpan(rawText: string, quote: string): QuoteSpan | null {
+  if (!rawText || !quote || !quote.trim()) return null;
+  const n = normalizeWithOffsetMap(rawText);
+  const q = normalizeWithOffsetMap(quote);
+  if (!q.normalized || !n.normalized) return null;
+
+  const idx = n.normalized.indexOf(q.normalized);
+  if (idx === -1) return null;
+
+  const first = n.offsets[idx];
+  const last = n.offsets[idx + q.normalized.length - 1];
+  if (first === undefined || last === undefined) return null;
+  const start = first;
+  const end = last + 1;
+  if (end <= start) return null;
+  return { start, end };
+}
+
+/* ------------------------------------------------------------------ *
+ * 3. Negation detection
+ * ------------------------------------------------------------------ */
+
+const NEGATION_TOKENS = [
+  "no",
+  "not",
+  "never",
+  "without",
+  "avoid",
+  "skip",
+  "dont",
+  "don't",
+  "cannot",
+  "can't",
+  "except",
+  "exclude",
+  "unless",
+  "instead of",
+  "rather than",
+  "stop",
+  "prevent",
+  "no longer",
+];
+
+function wordBoundaryPattern(token: string): RegExp {
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:[^a-z0-9]|$)`, "i");
+}
+
+/** True when the text contains negating language that flips the requirement. */
+export function hasNegationRisk(text: string): boolean {
+  if (!text) return false;
+  const normalized = normalizeWithOffsetMap(text).normalized;
+  return NEGATION_TOKENS.some((token) => wordBoundaryPattern(token).test(normalized));
+}
+
+/* ------------------------------------------------------------------ *
+ * 4. Brief verification
+ * ------------------------------------------------------------------ */
+
+/**
+ * Guarantees "zero unverified confirmations":
+ *  - Confirmed/Unclear with a quote that is NOT in the source → forced to
+ *    Unclear + verification "downgraded" + the downgrade note.
+ *  - Confirmed with no quote at all → forced to Unclear (nothing to prove it).
+ *  - Confirmed/Unclear with a found quote → "verified" + exact quoteSpan.
+ *  - Missing points are never verified (they are gaps by definition).
+ */
+export function verifyBrief(rawText: string, points: BriefPoint[]): BriefPoint[] {
+  return points.map((point) => {
+    if (point.label === "Missing") {
+      return {
+        ...point,
+        verification: "not_required",
+        quoteSpan: null,
+        negationRisk: point.quote ? hasNegationRisk(point.quote) : false,
+        verificationNote: point.verificationNote ?? null,
+      };
+    }
+
+    if (!point.quote || !point.quote.trim()) {
+      const wasConfirmed = point.label === "Confirmed";
+      return {
+        ...point,
+        label: wasConfirmed ? ("Unclear" as GapLabel) : point.label,
+        verification: "downgraded",
+        quoteSpan: null,
+        negationRisk: false,
+        verificationNote: wasConfirmed
+          ? "Downgraded: No verbatim quote provided"
+          : "No quote supplied — cannot be confirmed verbatim",
+      };
+    }
+
+    const span = findQuoteSpan(rawText, point.quote);
+
+    if (!span) {
+      return {
+        ...point,
+        label: "Unclear" as GapLabel,
+        verification: "downgraded",
+        quoteSpan: null,
+        negationRisk: hasNegationRisk(point.quote),
+        verificationNote: "Downgraded: Quote not found in client text",
+      };
+    }
+
+    const grounded = rawText.slice(span.start, span.end);
+    return {
+      ...point,
+      verification: "verified",
+      quoteSpan: span,
+      negationRisk: hasNegationRisk(grounded),
+      verificationNote: null,
+    };
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * 5. Heuristic conflict detection
+ * ------------------------------------------------------------------ */
+
+const SIMPLICITY: RegExp[] = [
+  /\bone page\b/,
+  /\bsingle[-\s]?page\b/,
+  /\bsimple\b/,
+  /\bminimal\b/,
+  /\bstraightforward\b/,
+  /\bkeep it clean\b/,
+  /\bno clutter\b/,
+  /\beasy to use\b/,
+];
+
+const COMMERCE: RegExp[] = [
+  /\border(s|ing|ed)?\b/,
+  /\bpaid?\b/,
+  /\bpayment\b/,
+  /\bcheckout\b/,
+  /\bcart\b/,
+  /\bbasket\b/,
+  /\bpurchase\b/,
+  /\bbuy\b/,
+  /\bbooking\b/,
+  /\bbook now\b/,
+];
+
+const ACCOUNT: RegExp[] = [
+  /\blog[-\s]?in\b/,
+  /\bsign[-\s]?in\b/,
+  /\baccount\b/,
+  /\bregister\b/,
+  /\bmember(ship|s)?\b/,
+  /\bprofile\b/,
+];
+
+const URGENCY: RegExp[] = [
+  /\basap\b/,
+  /\burgent\b/,
+  /\bimmediately\b/,
+  /\bstraight away\b/,
+  /\bthis week\b/,
+  /\bnext week\b/,
+  /\bby (mon|tues|wednes|thurs|fri|satur|sun)day\b/,
+  /\bby the end of\b/,
+  /\bdeadline\b/,
+  /\brush(ed)?\b/,
+];
+
+const CONTENT_PENDING: RegExp[] = [
+  /\bwe'?ll send\b/,
+  /\bwe will send\b/,
+  /\byou'?ll (send|provide|get)\b/,
+  /\bto follow\b/,
+  /\bstill to come\b/,
+  /\bsend (you )?(the )?(photos|images|copy|content|logo|assets)\b/,
+  /\bphotos? (are|is) coming\b/,
+  /\bpending\b/,
+];
+
+function pointHaystack(point: BriefPoint): string {
+  return `${point.text} ${point.quote ?? ""}`.toLowerCase();
+}
+
+function firstMatch(points: BriefPoint[], patterns: RegExp[]): BriefPoint | undefined {
+  return points.find((p) => patterns.some((re) => re.test(pointHaystack(p))));
+}
+
+function sideFor(point: BriefPoint, rawText: string): ConflictSide {
+  const quote = point.quote?.trim() || point.text;
+  const span =
+    point.quoteSpan ?? (point.quote ? findQuoteSpan(rawText, point.quote) : null);
+  return { quote, span };
+}
+
+/**
+ * Scans for clashing concepts (simplicity vs. transactional depth,
+ * simplicity vs. accounts, urgency vs. client-supplied assets) and pairs the
+ * two verbatim quotes into a ConflictItem with a resolution question.
+ */
+export function detectHeuristicConflicts(
+  rawText: string,
+  points: BriefPoint[],
+): ConflictItem[] {
+  const out: ConflictItem[] = [];
+  const seenPairs = new Set<string>();
+  const seenIds = new Set<string>();
+
+  const push = (
+    rule: string,
+    a: BriefPoint | undefined,
+    b: BriefPoint | undefined,
+    summary: string,
+    question: string,
+  ): void => {
+    if (!a || !b || a.id === b.id) return;
+    const pairKey = [a.id, b.id].sort().join("|") + rule;
+    if (seenPairs.has(pairKey)) return;
+    seenPairs.add(pairKey);
+    const id = `hc_${rule}_${a.id}_${b.id}`;
+    if (seenIds.has(id)) return;
+    seenIds.add(id);
+    out.push(
+      makeConflict({
+        id,
+        summary,
+        sideA: sideFor(a, rawText),
+        sideB: sideFor(b, rawText),
+        resolutionQuestion: question,
+      }),
+    );
+  };
+
+  const simple = firstMatch(points, SIMPLICITY);
+  const commerce = firstMatch(points, COMMERCE);
+  const account = firstMatch(points, ACCOUNT);
+  const urgency = firstMatch(points, URGENCY);
+  const pending = firstMatch(points, CONTENT_PENDING);
+
+  if (simple && commerce) {
+    push(
+      "scope_commerce",
+      simple,
+      commerce,
+      "Scope: simplicity vs. transactional depth",
+      `They asked for "${simple.quote ?? simple.text}" and also for "${
+        commerce.quote ?? commerce.text
+      }". Which takes priority — the single-page simplicity, or the ordering and payment flow (which normally needs a cart, checkout and confirmation screens)?`,
+    );
+  }
+
+  if (simple && account) {
+    push(
+      "scope_account",
+      simple,
+      account,
+      "Scope: simplicity vs. customer accounts",
+      `"${simple.quote ?? simple.text}" sits alongside "${
+        account.quote ?? account.text
+      }". Do accounts belong in this build, or can the flow work without a login?`,
+    );
+  }
+
+  if (urgency && pending) {
+    push(
+      "timeline_content",
+      urgency,
+      pending,
+      "Timeline: urgency vs. client-supplied assets",
+      `The work is needed ${urgency.quote ?? urgency.text} while "${
+        pending.quote ?? pending.text
+      }" is still outstanding. Do we launch on time with placeholder material, or hold for the real assets and move the date?`,
+    );
+  }
+
+  return out;
+}
+
+/** Merge heuristic conflicts with any supplied ones, de-duplicating by id. */
+export function mergeConflicts(
+  existing: ConflictItem[],
+  detected: ConflictItem[],
+): ConflictItem[] {
+  const byId = new Map<string, ConflictItem>();
+  for (const c of existing) byId.set(c.id, c);
+  for (const c of detected) if (!byId.has(c.id)) byId.set(c.id, c);
+  return Array.from(byId.values());
+}
+
+/* ------------------------------------------------------------------ *
+ * 6. Question ranking
+ * ------------------------------------------------------------------ */
+
+const STYLING_OR_URGENT =
+  /(style|styling|design|colou?r|typograph|font|look|feel|brand|asap|urgent|when|deadline|timeline|date|deliver by)/;
+
+/**
+ * Priority 1 — conflicts (two requirements pull against each other)
+ * Priority 2 — missing core deliverables, dates and budgets
+ * Priority 3 — unclear styling / ASAP items
+ * Priority 4 — everything else still open
+ */
+export function rankQuestions(
+  points: BriefPoint[],
+  conflicts: ConflictItem[],
+): RankedQuestion[] {
+  const out: RankedQuestion[] = [];
+
+  conflicts
+    .filter((c) => !c.resolved)
+    .forEach((c, index) => {
+      out.push({
+        key: `conflict:${c.id}`,
+        priority: 1,
+        text: c.resolutionQuestion,
+        reason: `Conflict ${index + 1} — ${c.summary}.`,
+        kind: "conflict",
+        refId: c.id,
+      });
+    });
+
+  points.forEach((point) => {
+    if (!point.question || point.label === "Confirmed") return;
+    const haystack = `${point.text} ${point.quote ?? ""} ${point.question.text}`.toLowerCase();
+    let priority = 4;
+    if (point.label === "Missing") {
+      priority =
+        point.type === "deliverable" || point.type === "date" || point.type === "budget"
+          ? 2
+          : 4;
+    } else if (point.label === "Unclear") {
+      priority = STYLING_OR_URGENT.test(haystack) ? 3 : 4;
+    }
+    out.push({
+      key: `point:${point.id}`,
+      priority,
+      text: point.question.text,
+      reason: point.question.reason || `${point.label} · ${point.type}`,
+      kind: "point",
+      refId: point.id,
+    });
+  });
+
+  return out.sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    if (a.kind !== b.kind) return a.kind === "conflict" ? -1 : 1;
+    return 0;
+  });
+}

@@ -1,0 +1,664 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------ *
+ * BriefReady — flat pop-art.
+ * Plain colours only (no gradients, no blur): cream paper, ink outlines,
+ * hard offset shadows, and a tight spot palette.
+ * ------------------------------------------------------------------ */
+@theme static {
+  /* ink & acid: dark canvas, bone paper, electric accents */
+  --color-ink: #0e0d14;
+  --color-canvas: #14121c;
+  --color-cream: #f1ede2;
+  --color-blue: #2f45ff;
+  --color-yellow: #ffc61a;
+  --color-green: #c6f73a;
+  --color-pink: #ff5c3d;
+  --color-orange: #ff3d9a;
+  --color-lilac: #b9a6ff;
+  --color-red: #ff2e4c;
+
+  /* flat tints for big surfaces */
+  --color-blue-tint: #e1e5ff;
+  --color-yellow-tint: #fff0bf;
+  --color-green-tint: #edfbb9;
+  --color-pink-tint: #ffe1d9;
+  --color-orange-tint: #ffddf0;
+  --color-lilac-tint: #ebe5ff;
+
+  --color-mute: #575165;
+
+  --font-display: "Bowlby One", "Arial Black", Impact, sans-serif;
+  --font-body: "Bricolage Grotesque", "Trebuchet MS", system-ui, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --animate-pop-rot: pop-rot 560ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-slam-left: slam-left 640ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  --animate-slam-right: slam-right 640ms cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  --animate-drop-in: drop-in 760ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-wiggle: wiggle 520ms ease-in-out;
+  --animate-wiggle-loop: wiggle-loop 3.4s ease-in-out infinite;
+  --animate-jelly: jelly 700ms ease-out both;
+  --animate-jelly-loop: jelly 900ms ease-in-out infinite;
+  --animate-hop: hop 720ms ease-in-out infinite;
+  --animate-float-slow: float-y 4.6s ease-in-out infinite;
+  --animate-spin-slow: spin-360 16s linear infinite;
+  --animate-spin-wobble: spin-wobble 1.5s ease-in-out infinite;
+  --animate-marquee: marquee 34s linear infinite;
+  --animate-scan: scan 1.05s ease-in-out infinite alternate;
+  --animate-shake-soft: shake-soft 0.32s linear infinite;
+  --animate-stamp: stamp 560ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  --animate-toast: toast 560ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  --animate-blink-dot: blink-dot 0.9s steps(1) infinite;
+  --animate-wave: wave 1.7s ease-in-out infinite;
+  --animate-bg-a: bg-a 17s ease-in-out infinite;
+  --animate-bg-b: bg-b 21s ease-in-out infinite;
+  --animate-bg-c: spin-360 44s linear infinite;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    background: var(--color-canvas);
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    overflow-wrap: break-word;
+  }
+
+  ::selection {
+    background: var(--color-yellow);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-blue);
+    outline-offset: 3px;
+  }
+
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+    color: inherit;
+  }
+
+  textarea::placeholder,
+  input::placeholder {
+    color: var(--color-mute);
+    opacity: 0.7;
+  }
+}
+
+@layer components {
+  /* ------------ hard-shadow surfaces ------------ */
+  /* --sh is the hard offset shadow; surfaces sitting ON the dark canvas
+     opt into the acid shadow with .shadow-lime so they read as stickers. */
+  .brut {
+    --o: 6px;
+    --sh: var(--color-ink);
+    border: 3px solid var(--color-ink);
+    box-shadow: var(--o) var(--o) 0 var(--sh);
+  }
+
+  .brut-sm {
+    --o: 4px;
+    --sh: var(--color-ink);
+    border: 3px solid var(--color-ink);
+    box-shadow: var(--o) var(--o) 0 var(--sh);
+  }
+
+  .brut-xs {
+    --o: 3px;
+    --sh: var(--color-ink);
+    border: 2.5px solid var(--color-ink);
+    box-shadow: var(--o) var(--o) 0 var(--sh);
+  }
+
+  .shadow-lime {
+    --sh: var(--color-green);
+  }
+
+  .lift {
+    transition:
+      translate 150ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 150ms ease,
+      rotate 280ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      background-color 120ms linear;
+  }
+
+  .lift:not(:disabled):hover {
+    translate: -2px -2px;
+    box-shadow: calc(var(--o) + 2px) calc(var(--o) + 2px) 0 var(--color-ink);
+  }
+
+  .press:not(:disabled):active {
+    translate: var(--o) var(--o);
+    box-shadow: 0 0 0 var(--color-ink);
+  }
+
+  /* ------------ the marker: flat colour, sticker outline when active ------------ */
+  .quote-mark {
+    --mk: #fff0bf;
+    --mk-on: #ffc61a;
+    position: relative;
+    background-color: var(--mk);
+    color: var(--color-ink);
+    border-radius: 6px;
+    padding: 1px 4px;
+    margin: 0 -1px;
+    cursor: pointer;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    outline: 2.5px solid transparent;
+    outline-offset: 1px;
+    transition:
+      background-color 140ms linear,
+      outline-color 140ms linear,
+      box-shadow 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    /* flat colour flash, no clip-path: wrapped (multi-line) marks must stay whole */
+    animation: mark-in 760ms ease-out backwards;
+    animation-delay: var(--d, 0ms);
+  }
+
+  .quote-mark[data-label="Confirmed"] {
+    --mk: #edfbb9;
+    --mk-on: #c6f73a;
+  }
+
+  .quote-mark[data-label="Unclear"] {
+    --mk: #ffe9a8;
+    --mk-on: #ffc61a;
+  }
+
+  .quote-mark[data-label="Missing"] {
+    --mk: #ffe1d9;
+    --mk-on: #ff5c3d;
+  }
+
+  .quote-mark[data-active="true"] {
+    background-color: var(--mk-on);
+    outline-color: var(--color-ink);
+    box-shadow: 3px 3px 0 var(--color-ink);
+  }
+
+  /* keyboard access: highlights and cards are reachable by tab */
+  .quote-mark:focus-visible {
+    background-color: var(--mk-on);
+    outline-color: var(--color-ink);
+    box-shadow: 3px 3px 0 var(--color-ink);
+  }
+
+  .card-focus:focus-within {
+    box-shadow: 6px 6px 0 0 var(--color-blue);
+    translate: -2px -2px;
+  }
+
+  /* master switch for the animation layer (Motion off / reduced motion) */
+  .motion-off *,
+  .motion-off *::before,
+  .motion-off *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .motion-off .shimmer,
+  .motion-off .animate-scan {
+    display: none !important;
+  }
+
+  /* ------------ flat patterns (SVG tiles, no gradients) ------------ */
+  .dots-bg {
+    background-color: var(--color-canvas);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Ccircle cx='13' cy='13' r='1.8' fill='%23f1ede2' fill-opacity='.16'/%3E%3C/svg%3E");
+    background-size: 26px 26px;
+  }
+
+  .stripes {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Cpath d='M-5 5L5-5M0 20L20 0M15 25L25 15' stroke='%23111' stroke-opacity='.3' stroke-width='5'/%3E%3C/svg%3E");
+    background-size: 20px 20px;
+    animation: march 0.7s linear infinite;
+  }
+
+  .thin-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-ink) var(--color-cream);
+  }
+
+  .thin-scroll::-webkit-scrollbar {
+    width: 13px;
+    height: 13px;
+  }
+
+  .thin-scroll::-webkit-scrollbar-track {
+    background: var(--color-cream);
+    border-left: 3px solid var(--color-ink);
+  }
+
+  .thin-scroll::-webkit-scrollbar-thumb {
+    background: var(--color-ink);
+    border: 3px solid var(--color-cream);
+    border-radius: 999px;
+  }
+
+  .thin-scroll::-webkit-scrollbar-thumb:hover {
+    background: var(--color-blue);
+  }
+
+  /* ------------ wordmark letter wave (on hover) ------------ */
+  .wordmark:hover .wave-letter {
+    animation: wave-once 720ms ease-in-out both;
+    animation-delay: calc(var(--i) * 55ms);
+  }
+
+  /* ------------ mascot bits ------------ */
+  .eye {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: blink 5.2s infinite;
+  }
+
+  .orbit {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: orbit 0.7s linear infinite;
+  }
+
+  .draw {
+    stroke-dasharray: 32;
+    stroke-dashoffset: 32;
+    animation: draw 360ms 60ms ease-out forwards;
+  }
+
+  .ripple {
+    animation: ripple 620ms ease-out forwards;
+  }
+
+  .confetti-piece {
+    position: absolute;
+    left: 50%;
+    top: 38%;
+    border: 2.5px solid var(--color-ink);
+    opacity: 0;
+    animation: burst 2.3s cubic-bezier(0.15, 0.7, 0.3, 1) forwards;
+  }
+
+  .spark {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 10px;
+    height: 10px;
+    margin: -5px 0 0 -5px;
+    border: 2px solid var(--color-ink);
+    animation: spark 620ms ease-out forwards;
+  }
+}
+
+/* ------------ keyframes ------------ */
+@keyframes pop-rot {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.7) rotate(-9deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.04) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slam-left {
+  0% {
+    opacity: 0;
+    transform: translateX(-80px) rotate(-6deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translateX(9px) rotate(1.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes slam-right {
+  0% {
+    opacity: 0;
+    transform: translateX(80px) rotate(6deg);
+  }
+  65% {
+    opacity: 1;
+    transform: translateX(-9px) rotate(-1.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes drop-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-60px) rotate(-2deg) scale(0.96);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(7px) rotate(0.6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes wiggle {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  20% {
+    transform: rotate(-5deg) scale(1.04);
+  }
+  40% {
+    transform: rotate(4deg) scale(1.04);
+  }
+  60% {
+    transform: rotate(-3deg);
+  }
+  80% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes wiggle-loop {
+  0%,
+  76%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  80% {
+    transform: rotate(-6deg) scale(1.06);
+  }
+  85% {
+    transform: rotate(6deg) scale(1.06);
+  }
+  90% {
+    transform: rotate(-4deg);
+  }
+  95% {
+    transform: rotate(3deg);
+  }
+}
+
+@keyframes jelly {
+  0% {
+    transform: scale(1, 1);
+  }
+  30% {
+    transform: scale(1.22, 0.8);
+  }
+  50% {
+    transform: scale(0.86, 1.16);
+  }
+  70% {
+    transform: scale(1.08, 0.94);
+  }
+  85% {
+    transform: scale(0.97, 1.03);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+@keyframes hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  40% {
+    transform: translateY(-10px) scale(0.94, 1.1);
+  }
+  62% {
+    transform: translateY(0) scale(1.1, 0.88);
+  }
+}
+
+@keyframes float-y {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes spin-360 {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes spin-wobble {
+  0%,
+  100% {
+    transform: rotate(-16deg) scale(1);
+  }
+  50% {
+    transform: rotate(16deg) scale(1.16);
+  }
+}
+
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes scan {
+  from {
+    top: 0;
+  }
+  to {
+    top: calc(100% - 8px);
+  }
+}
+
+@keyframes shake-soft {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  25% {
+    transform: translate(1.5px, -1px);
+  }
+  50% {
+    transform: translate(-1.5px, 1px);
+  }
+  75% {
+    transform: translate(1px, 1.5px);
+  }
+}
+
+@keyframes stamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.8) rotate(-26deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.9) rotate(-9deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-7deg);
+  }
+}
+
+@keyframes toast {
+  0% {
+    opacity: 0;
+    transform: translateY(70px) rotate(-7deg) scale(0.7);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-9px) rotate(2.5deg) scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes blink-dot {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes wave {
+  0%,
+  55%,
+  100% {
+    transform: translateY(0);
+  }
+  28% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes wave-once {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  40% {
+    transform: translateY(-11px) rotate(-7deg);
+  }
+}
+
+@keyframes blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes orbit {
+  from {
+    transform: rotate(0deg) translateX(3.4px) rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg) translateX(3.4px) rotate(-360deg);
+  }
+}
+
+@keyframes mark-in {
+  0% {
+    background-color: transparent;
+  }
+  40% {
+    background-color: var(--mk-on);
+  }
+  100% {
+    background-color: var(--mk);
+  }
+}
+
+@keyframes march {
+  to {
+    background-position: 20px 0;
+  }
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ripple {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+@keyframes burst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(0);
+  }
+  14% {
+    transform: translate(calc(var(--dx) * 0.5), calc(var(--dy) * 0.5)) rotate(calc(var(--rot) * 0.3))
+      scale(1.1);
+  }
+  52% {
+    opacity: 1;
+    transform: translate(var(--dx), var(--dy)) rotate(calc(var(--rot) * 0.7)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--dx) * 1.15), calc(var(--dy) + 78vh)) rotate(var(--rot)) scale(0.9);
+  }
+}
+
+@keyframes spark {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(0.2) rotate(200deg);
+  }
+}
+
+@keyframes bg-a {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate(20px, -30px) rotate(28deg);
+  }
+}
+
+@keyframes bg-b {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate(-26px, 22px) rotate(-34deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
