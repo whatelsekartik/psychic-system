@@ -134,7 +134,7 @@ function PointCard({
   const downgraded = point.verification === "downgraded";
 
   return (
-    <article
+    <article id={"brief-point-"+point.id}
       onMouseEnter={() => onHover(point.id)}
       onMouseLeave={() => onHover(null)}
       onClick={() => onSelect(point.id)}
@@ -404,7 +404,7 @@ function ConflictCard({
   );
 
   return (
-    <article
+    <article id={"conflict-"+conflict.id}
       style={{ animationDelay: `${Math.min(index, 6) * 80}ms` }}
       className="brut animate-pop-rot relative overflow-hidden rounded-xl bg-white"
     >

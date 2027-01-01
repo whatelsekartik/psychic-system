@@ -10,7 +10,7 @@ import {
   WandSparkles,
 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { suggestReplies } from "@/lib/suggest";
 import type { Brief, BriefPoint } from "@/lib/types";
 
@@ -34,6 +34,7 @@ interface SourceColumnProps {
   replyText: string;
   setReplyText: (v: string) => void;
   brief: Brief;
+  stale: boolean;
   activePointId: string | null;
   onHoverPoint: (id: string | null) => void;
   onSelectPoint: (id: string | null) => void;
@@ -190,6 +191,7 @@ function BoxBar({
 /* ------------------------------------------------------------------ */
 
 export default function SourceColumn(props: SourceColumnProps) {
+  const [sourceEditor,setSourceEditor]=useState<boolean|null>(null);
   const {
     leftTab,
     setLeftTab,
@@ -223,6 +225,7 @@ export default function SourceColumn(props: SourceColumnProps) {
     [leftTab, brief.points],
   );
   const showSuggestions = suggestions.length > 0 && !replyText.trim();
+  const editorOpen = props.stale || busy==="extract" || (sourceEditor ?? brief.points.length===0) || !brief.points.length;
 
   return (
     <section className="brut animate-slam-left flex flex-col overflow-hidden rounded-xl bg-white">
@@ -260,7 +263,7 @@ export default function SourceColumn(props: SourceColumnProps) {
         {leftTab === "request" ? (
           <>
             {/* ---------------- editor ---------------- */}
-            <div
+            {editorOpen ? <div
               className={cn(
                 "brut-sm relative overflow-hidden rounded-xl bg-cream transition-shadow shadow-none",
                 busy === "extract" && "animate-shake-soft",
@@ -313,9 +316,10 @@ export default function SourceColumn(props: SourceColumnProps) {
                   </span>
                 )}
               </div>
-            </div>
+            {brief.points.length>0&&!props.stale&&busy===null&&<button className="block w-full border-t border-line bg-white py-2 text-xs text-mute hover:bg-cream" onClick={()=>setSourceEditor(false)}>Hide source editor</button>}
+            </div> : <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-cream p-3"><div><p className="font-mono text-[10px] uppercase tracking-wide text-mute">Original client request</p><p className="mt-1 text-sm font-semibold">{wordCount(rawText)} words · {clientMarks} grounded quotes</p>{sourceMeta&&<p className="mt-1 break-all font-mono text-[10px] text-mute">{sourceMeta.mode} · {sourceMeta.model}</p>}</div><Btn onClick={()=>setSourceEditor(true)}>Edit source</Btn></div>}
 
-            {/* the extractor note goes last so it never pushes the highlights down */}
+            {/* the extractor note stays near the request so the active mode is visible */}
             {sourceMeta?.note ? (
               <p className="animate-pop-rot rounded-xl border border-dashed border-line bg-yellow-tint px-3.5 py-2.5 text-[13.5px] font-semibold">
                 💡 {sourceMeta.note}

@@ -60,3 +60,9 @@ The sidebar keeps project navigation in one place. Each section uses normal page
 - Existing project storage is compatible; unsupported legacy auto-generated open visual-style conflicts are removed from the working draft while resolved history and locked baselines remain intact. Previously auto-confirmed commercial risks are reopened for review. Export important records before clearing browser data.
 
 The studio cover and navigation use a stronger near-black/persimmon identity; working documents remain warm paper. The original pointer-responsive mascot, hovering letter-wave, page reveals and feedback animations are present without the previous full-screen ticker, distracting background stickers or hard-shadow stacks.
+
+### Decision desk and evidence reader
+
+The studio home shows a real inbox of outstanding questions; the first project offers a guided sample. Open **Review next** to focus on one decision at a time with its original quote(s), priority and reason. Draft actual client answers and explicitly prepare them in the existing Reply editor before running the AI loop; drafts do not confirm requirements, send messages or transmit automatically. Keyboard focus remains within the desk, and unprepared drafts prompt before discarding.
+
+After analysis, the source editor collapses to a compact summary while the full linked evidence remains visible. Select a highlighted quote to locate the exact requirement card, or reopen Edit source. Changed requests still require reanalysis. The evidence strip counts confirmed, unclear and missing source items; it is not an assertion of quote readiness.

@@ -20,6 +20,7 @@ import {
   type Mood,
 } from "@/components/fx";
 import SourceColumn from "@/components/SourceColumn";
+import DecisionDesk from "@/components/DecisionDesk";
 import NegotiationStudio, { type StudioView } from "@/components/NegotiationStudio";
 import { emptyNegotiation, NegotiationSchema, StageSchema, event, type Negotiation } from "@/lib/negotiation";
 import { Btn, cn, type ReplyMeta, type SourceMeta } from "@/components/ui";
@@ -143,6 +144,8 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
   const [negotiation,setNegotiation]=useState<Negotiation>(emptyNegotiation);
   const [palette,setPalette]=useState(false);
   const [newPoint,setNewPoint]=useState(false);
+  const [deskIndex,setDeskIndex]=useState<number|null>(null);
+  const closeDesk=useCallback(()=>setDeskIndex(null),[]);
   const [manualText,setManualText]=useState("");
   const [manualType,setManualType]=useState<BriefPoint["type"]>("feature");
   const [query,setQuery]=useState("");
@@ -264,6 +267,12 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
     [brief.points, brief.conflicts],
   );
   const activePointId = hoverId ?? selectedId;
+  useEffect(()=>{
+    if(!selectedId||view!=="Brief"||tab!=="brief")return;
+    const t=window.setTimeout(()=>document.getElementById("brief-point-"+selectedId)?.scrollIntoView({block:"nearest",behavior:motion?"smooth":"auto"}),90);
+    return()=>window.clearTimeout(t);
+  },[selectedId,view,tab,motion]);
+
   const openConflicts = brief.conflicts.filter((c) => !c.resolved).length;
   const confirmedCount = brief.points.filter((p) => p.label === "Confirmed").length;
   const stale = brief.points.length > 0 && rawText.trim() !== sourceSnapshot;
@@ -471,6 +480,26 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
     }
   }, [brief, rawText, ranked, fire]);
 
+  function inspectDecision(q: import("@/lib/types").RankedQuestion) {
+    setDeskIndex(null);
+    setHoverId(null);
+    setView("Brief");
+    if(q.kind==="conflict"){setTab("conflicts");setSelectedId(null);window.setTimeout(()=>document.getElementById("conflict-"+q.refId)?.scrollIntoView({block:"nearest",behavior:motion?"smooth":"auto"}),90)}
+    else {setTab("brief");setSelectedId(q.refId);}
+  }
+  function prepareDeskReply(text:string){
+    // Preserve an existing, unsent draft, but don't append to a reply that
+    // was already processed. The review editor is still the submission step.
+    const existing=replyText.trim();
+    const processed=replies.at(-1)?.text.trim()===existing;
+    let next=existing&&!processed?existing+"\n\n"+text:text;
+    if(next.length>20_000){if(!window.confirm("The combined draft is too long. Replace the existing draft with these answers?"))return;next=text;}
+    setReplyText(next);
+    setDeskIndex(null);setView("Brief");setLeftTab("reply");
+    setFlash("Answers prepared in the reply editor. Review and run the loop.");
+    window.setTimeout(()=>document.getElementById("reply")?.scrollIntoView({block:"nearest",behavior:motion?"smooth":"auto"}),120);
+  }
+
   function addManualPoint(text: string, type: BriefPoint["type"]="feature") {
     if(!text.trim())return;
     const point=makePoint({id:uid("manual"),type,text:text.trim(),label:"Unclear",userEdited:true,question:{text:`Confirm this scope item: ${text.trim()}`,priority:2,reason:"Operator-proposed requirement."}});
@@ -546,6 +575,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==="k") {e.preventDefault();setPalette(v=>!v);setQuery("");return;}
+      if(deskIndex!==null)return;
       if (palette) {if(e.key==="Escape")setPalette(false);return;}
       const t = e.target as HTMLElement | null;
       const typing =
@@ -602,7 +632,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [analyze, runReply, copyQuestions, copyBrief, runTests, helpOpen, palette]);
+  }, [analyze, runReply, copyQuestions, copyBrief, runTests, helpOpen, palette, deskIndex]);
 
   const sections = [
     {name:"Overview",icon:LayoutDashboard},{name:"Brief",icon:FileText},{name:"Scope DNA",icon:Network},
@@ -797,6 +827,17 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
             </div></details>
           </div>
         </footer>}
+        {view==="Brief"&&brief.points.length>0&&<section className="evidence-ribbon mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white p-3 sm:px-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="flex items-center gap-2"><span className="grid size-8 place-items-center rounded-md bg-ink text-white"><FileText size={16}/></span><div><p className="text-[10px] font-mono uppercase tracking-wider text-mute">Evidence desk</p><p className="text-sm font-semibold">{ranked.length?ranked.length+" decisions need attention":"No open decisions"}</p></div></div>
+            <div className="w-[130px] shrink-0">
+              <div className="flex h-2 overflow-hidden rounded-sm bg-cream" aria-label={`${confirmedCount} confirmed of ${brief.points.length} requirements`}>
+              {([{label:"Confirmed",color:"bg-[#729477]"},{label:"Unclear",color:"bg-[#eeb273]"},{label:"Missing",color:"bg-[#c67767]"}] as const).map(({label,color})=><div key={label} className={cn("evidence-segment",color)} style={{width:`${brief.points.filter(p=>p.label===label).length/brief.points.length*100}%`}} title={label}/>)}
+              </div><p className="mt-1 text-[10px] text-mute">{confirmedCount} of {brief.points.length} source items confirmed</p>
+            </div>
+          </div>
+          <Btn tone="blue" disabled={!ranked.length||busy!==null||stale} onClick={()=>setDeskIndex(0)}>{ranked.length?"Review next decision":"All decisions reviewed"} <ArrowRight size={15}/></Btn>
+        </section>}
         {/* ============ WORKSPACE ============ */}
         {view==="Brief"?<main className="editorial-section grid min-w-0 grid-cols-1 items-start gap-4 min-[1180px]:grid-cols-[minmax(0,0.95fr)_minmax(0,1.12fr)] min-[1180px]:gap-5">
           <SourceColumn
@@ -807,9 +848,10 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
             replyText={replyText}
             setReplyText={setReplyText}
             brief={brief}
+            stale={stale}
             activePointId={activePointId}
             onHoverPoint={setHoverId}
-            onSelectPoint={(id) => setSelectedId((prev) => (prev === id ? null : id))}
+            onSelectPoint={(id) => {setTab("brief");setHoverId(null);setSelectedId(id)}}
             onAnalyze={() => void analyze()}
             onRunReply={() => void runReply()}
             onSuggestReply={(text) => {
@@ -836,10 +878,11 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
             onCopyQuestions={copyQuestions}
             copied={copied}
           />
-        </main>:<main className="editorial-section min-w-0 min-h-[55vh]"><NegotiationStudio view={view} project={project.name} brief={brief} data={negotiation} setData={setNegotiation} baselines={baselines} source={sourceSnapshot} ranked={ranked} changelog={changelog} onView={setView} onInspect={id=>{setSelectedId(id);setTab("brief");setView("Brief")}} onLock={lockScope} onAddPoint={text=>addManualPoint(text)} onReply={text=>{setReplyText(text);setLeftTab("reply");setView("Brief")}} stale={stale} notify={setFlash}/></main>}
+        </main>:<main className="editorial-section min-w-0 min-h-[55vh]"><NegotiationStudio view={view} project={project.name} brief={brief} data={negotiation} setData={setNegotiation} baselines={baselines} source={sourceSnapshot} ranked={ranked} changelog={changelog} onView={setView} onFocus={i=>setDeskIndex(i)} onSample={loadSample} busy={busy!==null} onInspect={id=>{setHoverId(null);setSelectedId(id);setTab("brief");setView("Brief")}} onLock={lockScope} onAddPoint={text=>addManualPoint(text)} onReply={text=>{setReplyText(text);setLeftTab("reply");setView("Brief")}} stale={stale} notify={setFlash}/></main>}
 
         <footer className="mt-8 flex flex-wrap justify-between gap-2 border-t border-line py-4 text-[11px] text-mute"><span>Project data lives in this browser. AI calls use the configured provider; share only authorized material.</span><button onClick={()=>setMotion(v=>!v)} className="underline underline-offset-4 lg:hidden">Motion {motion?"on":"off"}</button></footer>
       </div></div>
+      {deskIndex!==null&&<DecisionDesk key={deskIndex} brief={brief} ranked={ranked} initialIndex={deskIndex} onClose={closeDesk} onInspect={inspectDecision} onPrepareReply={prepareDeskReply} onCopyAll={copyQuestions}/>}
       {newPoint&&<div role="dialog" aria-modal="true" aria-label="Add requirement" className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4"><section className="brut w-full max-w-md rounded-xl bg-white p-5"><h2 className="text-xl font-extrabold">Propose a scope item</h2><p className="text-xs text-mute">This starts as unclear until reviewed. It does not change a locked baseline.</p><select className="my-3 w-full rounded-lg border border-line p-2" value={manualType} onChange={e=>setManualType(PointTypeSchema.parse(e.target.value))}>{PointTypeSchema.options.map(t=><option key={t}>{t}</option>)}</select><textarea autoFocus className="w-full rounded-lg border border-line p-3" rows={4} value={manualText} onChange={e=>setManualText(e.target.value)} placeholder="What would be added or changed?"/><div className="mt-3 flex justify-end gap-2"><Btn onClick={()=>setNewPoint(false)}>Cancel</Btn><Btn tone="green" disabled={!manualText.trim()} onClick={()=>addManualPoint(manualText,manualType)}>Add proposal</Btn></div></section></div>}
       {palette&&<div role="dialog" aria-modal="true" aria-label="Command palette" className="fixed inset-0 z-[100] grid place-items-start bg-black/40 p-4 pt-[15vh]" onClick={()=>setPalette(false)}><div className="brut w-full max-w-lg mx-auto rounded-xl bg-white p-4" onClick={e=>e.stopPropagation()}><div className="flex items-center justify-between"><h2 className="font-extrabold">Go anywhere</h2><button onClick={()=>setPalette(false)} aria-label="Close command palette"><X size={18}/></button></div><input autoFocus value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search workspace…" className="mt-3 w-full rounded-lg border border-line px-3 py-2"/><div className="mt-2 space-y-1">{VIEWS.filter(v=>v.toLowerCase().includes(query.toLowerCase())).map(v=><button key={v} onClick={()=>{setView(v);setPalette(false)}} className="block w-full rounded-lg px-3 py-2 text-left font-bold hover:bg-yellow">{v}</button>)}</div></div></div>}
 
