@@ -139,7 +139,7 @@ export interface RankedQuestion {
 export interface ExtractResult {
   points: BriefPoint[];
   conflicts: ConflictItem[];
-  mode: "openai" | "gemini" | "mock";
+  mode: "groq" | "openai" | "gemini" | "mock";
   model: string;
   note?: string;
 }

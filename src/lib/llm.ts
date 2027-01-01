@@ -1,13 +1,13 @@
 /**
  * BriefReady — model transport.
  *
- * Reads OPENAI_API_KEY / GEMINI_API_KEY server-side only. Returns null when no
+ * Reads Groq, OpenAI and Gemini keys server-side only. Returns null when no
  * key is configured or when every attempt fails, which lets the route handlers
  * fall back to the deterministic mock extractor.
  */
 export interface LlmCompletion {
   text: string;
-  mode: "openai" | "gemini";
+  mode: "groq" | "openai" | "gemini";
   model: string;
 }
 
@@ -37,6 +37,48 @@ export function parseJsonObject(raw: string): JsonEnvelope | null {
   } catch {
     return null;
   }
+}
+
+// Vercel environment variable names are case-sensitive. Accept the existing
+// deployment's spelling as well as the conventional Groq name.
+function getGroqKey(): string | undefined {
+  return process.env.Groq_api_key?.trim() || process.env.GROQ_API_KEY?.trim();
+}
+
+export function hasModelKey(): boolean {
+  return Boolean(getGroqKey() || process.env.OPENAI_API_KEY || process.env.GEMINI_API_KEY);
+}
+
+async function callGroq(key: string, system: string, user: string): Promise<LlmCompletion> {
+  const model = process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-20b";
+  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${key}`,
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0,
+      max_completion_tokens: 4096,
+      ...(model.startsWith("openai/gpt-oss-") ? { reasoning_effort: "low" } : {}),
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+    }),
+    signal: AbortSignal.timeout(30_000),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Groq ${res.status}`);
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string }; finish_reason?: string }[];
+  };
+  const choice = data.choices?.[0];
+  const text = choice?.message?.content;
+  if (!text || choice.finish_reason === "length") throw new Error("Groq incomplete response");
+  return { text, mode: "groq", model };
 }
 
 async function callOpenAI(key: string, system: string, user: string): Promise<LlmCompletion> {
@@ -117,13 +159,23 @@ async function callGemini(key: string, system: string, user: string): Promise<Ll
 }
 
 /**
- * Tries OpenAI, then Gemini, then gives up. Never throws — callers fall back
+ * Groq is preferred when configured; otherwise use the existing OpenAI/Gemini path.
+ * Never throws — callers fall back
  * to the mock extractor so the endpoint always answers.
  */
 export async function callLLM(
   system: string,
   user: string,
 ): Promise<LlmCompletion | null> {
+  const groqKey = getGroqKey();
+  if (groqKey) {
+    try {
+      return await callGroq(groqKey, system, user);
+    } catch {
+      // Do not send the same client material to another vendor unexpectedly.
+      return null;
+    }
+  }
   const openaiKey = process.env.OPENAI_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
 

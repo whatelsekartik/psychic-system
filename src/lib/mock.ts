@@ -1,7 +1,7 @@
 /**
  * BriefReady — deterministic mock extractor.
  *
- * Used when no OPENAI_API_KEY / GEMINI_API_KEY is configured (or when a model
+ * Used when no model key is configured (or when a model
  * call fails) so the product works instantly out of the box. Two branches:
  *
  *   1. the exact Bakery sample request — a fully worked, realistic extraction

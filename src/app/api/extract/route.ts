@@ -8,14 +8,13 @@
  *   verifyBrief(...)            → no unverified confirmation can survive
  *   detectHeuristicConflicts(...) → clashes are found even if the model missed them
  *
- * With no OPENAI_API_KEY / GEMINI_API_KEY configured the handler serves the
- * built-in mock extraction (the Bakery sample) so the app works instantly.
+ * With no provider configured, the deterministic extractor handles the request.
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { guardRequest } from "@/lib/request-guard";
 import { detectHeuristicConflicts, mergeConflicts, verifyBrief } from "@/lib/engine";
-import { callLLM, parseJsonObject } from "@/lib/llm";
+import { callLLM, hasModelKey, parseJsonObject } from "@/lib/llm";
 import { mockExtract } from "@/lib/mock";
 import { makePoint, coercePoints, type BriefPoint, type ExtractResult } from "@/lib/types";
 
@@ -90,7 +89,9 @@ export async function POST(request: Request): Promise<Response> {
       note = "Model returned unparseable output — served the deterministic extractor instead.";
     }
   } else {
-    note = "No model key configured (OPENAI_API_KEY / GEMINI_API_KEY) — served the deterministic extractor.";
+    note = hasModelKey()
+      ? "Configured AI provider unavailable — served the deterministic extractor."
+      : "No model key configured — served the deterministic extractor.";
   }
 
   if (points.length === 0) {

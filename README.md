@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. No database or model API key is required. To use an optional server-side model, copy `.env.example` to `.env.local` and configure an OpenAI or Gemini key. Never expose these keys to the browser. Deploy to Vercel as a standard Next.js app; `/api/health` confirms availability without a database.
+Open http://localhost:3000. No database or model API key is required. To use an optional server-side model, copy `.env.example` to `.env.local` and configure a Groq, OpenAI or Gemini key. Groq is preferred when set. On Vercel, use the server-only environment variable `Groq_api_key` (the existing deployment spelling) or `GROQ_API_KEY`. The default model is `openai/gpt-oss-20b`; optionally set `GROQ_MODEL` to another supported JSON-capable Groq model. Redeploy after changing environment variables. Groq failures fall back to deterministic processing rather than sending the same client text to another model vendor. Never expose these keys to the browser. Deploy to Vercel as a standard Next.js app; `/api/health` confirms availability without a database.
 
 ## Workflow
 

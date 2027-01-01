@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { runSelfTests } from "../src/lib/selftest";
 import { verifyBrief } from "../src/lib/engine";
-import { makePoint, type Brief } from "../src/lib/types";
+import { makePoint, type Brief, type BriefPoint } from "../src/lib/types";
 import { applyClientReply } from "../src/lib/patch";
 import { quoteVerdict, compareScope, proposalDraft } from "../src/lib/scope";
 import { mockExtract } from "../src/lib/mock";
@@ -71,3 +71,80 @@ const deps=[makePoint({id:"p1",type:"feature",text:"Checkout",label:"Confirmed"}
 assert.deepEqual(new Set(impactedPoints("Change checkout",deps,[{from:"p2",to:"p3",reason:"manual",confirmed:true},{from:"p1",to:"p2",reason:"manual",confirmed:true}])),new Set(["p1","p2","p3"]));
 assert.ok(challengeBrief({points:deps,conflicts:[]}).length>0);
 console.log("Scope dependency propagation, portable client review and delivery-gate tests passed.");
+
+// Endpoint integration: use a fake provider response, never a real API key.
+import { POST as extract } from "../src/app/api/extract/route";
+import { POST as applyReply } from "../src/app/api/reply/route";
+async function testGroq() {
+  const envNames = ["Groq_api_key", "GROQ_API_KEY", "GROQ_MODEL", "OPENAI_API_KEY", "GEMINI_API_KEY"] as const;
+  const saved = new Map(envNames.map(name => [name, process.env[name]]));
+  const originalFetch = globalThis.fetch;
+  const fakeKey = "test-only-groq-key";
+  const source = "Build a landing page.";
+  const reply = "Budget is ₹20,000.";
+  let calls = 0;
+  let expectedModel = "openai/gpt-oss-20b";
+  let providerStatus = 200;
+  try {
+    for (const name of envNames) delete process.env[name];
+    process.env.Groq_api_key = fakeKey;
+    process.env.OPENAI_API_KEY = "unused-test-openai-key";
+    globalThis.fetch = async (input, init) => {
+      calls++;
+      assert.equal(String(input), "https://api.groq.com/openai/v1/chat/completions");
+      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer " + fakeKey);
+      const payload = JSON.parse(String(init?.body));
+      assert.equal(payload.model, expectedModel);
+      assert.deepEqual(payload.response_format, {type:"json_object"});
+      assert.equal(payload.max_completion_tokens, 4096);
+      assert.equal(payload.reasoning_effort, "low");
+      if (providerStatus !== 200) return new Response("provider failure", {status:providerStatus});
+      const isReply = payload.messages[1].content.includes("CLIENT REPLY:");
+      const point = isReply
+        ? {id:"budget",type:"budget",text:reply,label:"Confirmed",quote:reply}
+        : {id:"deliverable",type:"deliverable",text:"Landing page",label:"Confirmed",quote:source};
+      return Response.json({choices:[{message:{content:JSON.stringify({points:[point]})},finish_reason:"stop"}]});
+    };
+    const request = (path:string, body:unknown) => new Request("http://localhost/api/"+path, {
+      method:"POST", headers:{"Content-Type":"application/json","x-forwarded-for":"groq-test"}, body:JSON.stringify(body),
+    });
+    const extracted = await (await extract(request("extract",{rawText:source}))).json();
+    assert.equal(extracted.mode,"groq");
+    assert.equal(extracted.model,expectedModel);
+    assert.ok(extracted.points.some((p:BriefPoint) => p.quote===source && p.label==="Confirmed"));
+    assert.ok(!JSON.stringify(extracted).includes(fakeKey));
+    const replied = await (await applyReply(request("reply",{
+      currentPoints:extracted.points, replyText:reply, originalText:source, conflicts:extracted.conflicts,
+    }))).json();
+    assert.equal(replied.mode,"groq");
+    assert.ok(replied.brief.points.some((p:BriefPoint) => p.type==="budget" && p.quote===reply && p.label==="Confirmed"));
+    assert.ok(!JSON.stringify(replied).includes(fakeKey));
+    // Canonical variable name and model override also work.
+    delete process.env.Groq_api_key;
+    process.env.GROQ_API_KEY = fakeKey;
+    expectedModel = "openai/gpt-oss-120b";
+    process.env.GROQ_MODEL = expectedModel;
+    const canonical = await (await extract(request("extract",{rawText:source}))).json();
+    assert.equal(canonical.mode,"groq");
+    assert.equal(canonical.model,expectedModel);
+    providerStatus = 429;
+    const fallback = await (await extract(request("extract",{rawText:source}))).json();
+    assert.equal(fallback.mode,"mock");
+    assert.match(fallback.note,/provider unavailable/);
+    assert.equal(calls,4,"Groq failure must not send client text to another provider");
+    delete process.env.GROQ_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    const noKey = await (await extract(request("extract",{rawText:source}))).json();
+    assert.equal(noKey.mode,"mock");
+    assert.match(noKey.note,/No model key configured/);
+    assert.equal(calls,4);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [name,value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+  console.log("Groq extraction, reply, exact environment name, override, failure and no-key tests passed.");
+}
+testGroq().catch(error => { console.error(error); process.exitCode = 1; });
