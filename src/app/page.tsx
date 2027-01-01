@@ -16,11 +16,9 @@ import { SelfTestPanel } from "@/components/SelfTestPanel";
 import { ShortcutsOverlay } from "@/components/Shortcuts";
 import {
   Backdrop,
-  Burst,
   ClickSparks,
   ConfettiBurst,
   Mascot,
-  Ring,
   Ticker,
   Wordmark,
   type Mood,
@@ -28,6 +26,7 @@ import {
 import SourceColumn from "@/components/SourceColumn";
 import { Btn, cn, type ReplyMeta, type SourceMeta } from "@/components/ui";
 import { rankQuestions } from "@/lib/engine";
+import { BaselineSchema, SourceRecordSchema, compareScope, proposalDraft, quoteVerdict, type ScopeBaseline, type SourceRecord } from "@/lib/scope";
 import { questionsClipboard, toMarkdown, toPlainText } from "@/lib/export";
 import { SAMPLE_BAKERY_TEXT } from "@/lib/mock";
 import { runSelfTests, type SelfTestReport } from "@/lib/selftest";
@@ -54,6 +53,9 @@ interface StoredWorkspace {
   changelog: ChangeLogEntry[];
   sourceMeta: SourceMeta | null;
   replyMeta: ReplyMeta | null;
+  sourceSnapshot: string;
+  replies: SourceRecord[];
+  baselines: ScopeBaseline[];
 }
 
 function readStore(): StoredWorkspace | null {
@@ -72,6 +74,9 @@ function readStore(): StoredWorkspace | null {
       changelog: Array.isArray(data.changelog) ? (data.changelog as ChangeLogEntry[]) : [],
       sourceMeta: (data.sourceMeta as SourceMeta | null) ?? null,
       replyMeta: (data.replyMeta as ReplyMeta | null) ?? null,
+      sourceSnapshot: typeof data.sourceSnapshot === "string" ? data.sourceSnapshot : data.rawText ?? "",
+      replies: (Array.isArray(data.replies) ? data.replies : []).flatMap(r => { const parsed = SourceRecordSchema.safeParse(r); return parsed.success ? [parsed.data] : []; }),
+      baselines: (Array.isArray(data.baselines) ? data.baselines : []).flatMap(b => { const parsed = BaselineSchema.safeParse(b); return parsed.success ? [parsed.data] : []; }),
     };
   } catch {
     return null;
@@ -122,6 +127,12 @@ export default function HomePage() {
   const [sourceMeta, setSourceMeta] = useState<SourceMeta | null>(null);
   const [replyMeta, setReplyMeta] = useState<ReplyMeta | null>(null);
 
+  const [sourceSnapshot, setSourceSnapshot] = useState("");
+  const [replies, setReplies] = useState<SourceRecord[]>([]);
+  const [baselines, setBaselines] = useState<ScopeBaseline[]>([]);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+
   const [tab, setTab] = useState<Tab>("brief");
   const [leftTab, setLeftTab] = useState<LeftTab>("request");
   const [busy, setBusy] = useState<Busy>(null);
@@ -132,7 +143,7 @@ export default function HomePage() {
   const [flash, setFlash] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [burst, setBurst] = useState(0);
-  const [motion, setMotion] = useState(true);
+  const [motion, setMotion] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [testsOpen, setTestsOpen] = useState(false);
   const [report, setReport] = useState<SelfTestReport | null>(null);
@@ -141,6 +152,8 @@ export default function HomePage() {
 
   /* ---------------- persistence ---------------- */
   useEffect(() => {
+    // Read browser persistence after hydration, not during SSR.
+    const timer = window.setTimeout(() => {
     const stored = readStore();
     if (stored) {
       setRawText(stored.rawText);
@@ -150,14 +163,19 @@ export default function HomePage() {
       setChangelog(stored.changelog);
       setSourceMeta(stored.sourceMeta);
       setReplyMeta(stored.replyMeta);
+      setSourceSnapshot(stored.sourceSnapshot);
+      setReplies(stored.replies);
+      setBaselines(stored.baselines);
       if (stored.changelog.length > 0) setLogOpen(true);
     }
     try {
-      if (window.localStorage.getItem("briefready.motion") === "off") setMotion(false);
+      if (window.localStorage.getItem("briefready.motion") === "on") setMotion(true);
     } catch {
       /* ignore */
     }
     setHydrated(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -178,8 +196,9 @@ export default function HomePage() {
       checked,
       changelog,
       sourceMeta,
-      replyMeta,
+      replyMeta, sourceSnapshot, replies, baselines,
     };
+    const timer = window.setTimeout(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       setSavedAt(
@@ -192,7 +211,9 @@ export default function HomePage() {
     } catch {
       setSavedAt("unavailable");
     }
-  }, [hydrated, rawText, replyText, brief, checked, changelog, sourceMeta, replyMeta]);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [hydrated, rawText, replyText, brief, checked, changelog, sourceMeta, replyMeta, sourceSnapshot, replies, baselines]);
 
   useEffect(() => {
     if (!flash) return;
@@ -208,21 +229,22 @@ export default function HomePage() {
   const activePointId = hoverId ?? selectedId;
   const openConflicts = brief.conflicts.filter((c) => !c.resolved).length;
   const confirmedCount = brief.points.filter((p) => p.label === "Confirmed").length;
-  const readiness = brief.points.length
-    ? Math.round((confirmedCount / brief.points.length) * 100)
-    : 0;
+  const stale = brief.points.length > 0 && rawText.trim() !== sourceSnapshot;
+  const verdict = quoteVerdict(brief, stale);
+  const baseline = baselines.at(-1);
+  const scopeChanges = baseline ? compareScope(baseline, brief) : [];
   const mood: Mood = busy ? "busy" : brief.points.length > 0 ? "happy" : "idle";
 
   const tickerItems = [
     "Verbatim quotes only",
-    "Zero unverified confirmations",
+    "Source evidence, not AI certainty",
     `${brief.points.length} points on file`,
     "Gaps flagged, never guessed",
     `${ranked.length} questions to ask`,
     "Conflicts caught early",
     `${openConflicts} open conflict${openConflicts === 1 ? "" : "s"}`,
-    "Everything stays in your browser",
-    `${readiness}% ready`,
+    "Workspace saved in this browser",
+    verdict.status,
   ];
 
   /* ---------------- actions ---------------- */
@@ -233,6 +255,7 @@ export default function HomePage() {
         setFlash("Paste a request first.");
         return;
       }
+      if (busy !== null) return;
       setBusy("extract");
       try {
         const res = await fetch("/api/extract", {
@@ -253,6 +276,7 @@ export default function HomePage() {
         const points = data.points ?? [];
         const conflicts = data.conflicts ?? [];
         setBrief({ points, conflicts });
+        setSourceSnapshot(text);
         setSourceMeta({ mode: data.mode ?? "mock", model: data.model ?? "—", note: data.note });
         setChangelog([]);
         setChecked([]);
@@ -268,7 +292,7 @@ export default function HomePage() {
         setBusy(null);
       }
     },
-    [rawText],
+    [rawText, busy],
   );
 
   const runReply = useCallback(async () => {
@@ -276,6 +300,8 @@ export default function HomePage() {
       setFlash("Paste the client's reply first.");
       return;
     }
+    if (busy !== null || stale) { if (stale) setFlash("Re-analyze the changed source first."); return; }
+    const sourceId = uid("reply");
     setBusy("reply");
     try {
       const res = await fetch("/api/reply", {
@@ -285,7 +311,8 @@ export default function HomePage() {
           currentPoints: brief.points,
           conflicts: brief.conflicts,
           replyText,
-          originalText: rawText,
+          originalText: sourceSnapshot,
+          sourceId,
         }),
       });
       const data = (await res.json()) as {
@@ -302,7 +329,8 @@ export default function HomePage() {
       if (!res.ok || data.error) throw new Error(data.error ?? "Reply loop failed");
 
       setBrief(data.brief ?? brief);
-      setChangelog(data.changelog ?? []);
+      setChangelog(prev => [...(data.changelog ?? []), ...prev]);
+      setReplies(prev => [...prev, { id: sourceId, text: replyText, createdAt: new Date().toISOString() }]);
       setReplyMeta({
         upgraded: data.upgraded ?? 0,
         added: data.added ?? 0,
@@ -324,12 +352,20 @@ export default function HomePage() {
     } finally {
       setBusy(null);
     }
-  }, [brief, replyText, rawText, fire]);
+  }, [brief, replyText, sourceSnapshot, stale, busy, fire]);
 
   const updatePoint = useCallback((id: string, patch: Partial<BriefPoint>) => {
     setBrief((prev) => ({
       ...prev,
-      points: prev.points.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+      points: prev.points.map((p) => {
+        if (p.id !== id) return p;
+        const next = { ...p, ...patch };
+        // Editing text invalidates the old machine-grounding claim. An explicit
+        // Confirmed selection is recorded as operator review, not client evidence.
+        if (patch.text !== undefined && patch.text !== p.text) return { ...next, label: "Unclear", verification: "downgraded", userEdited: true, verificationNote: "Edited by operator; review before confirming." };
+        if (patch.label !== undefined) return { ...next, userEdited: true, verification: patch.label === "Confirmed" ? "reviewed" : "downgraded", verificationNote: patch.label === "Confirmed" ? "Reviewed by operator; not an independent client approval." : null };
+        return next;
+      }),
     }));
   }, []);
 
@@ -407,6 +443,13 @@ export default function HomePage() {
     }
   }, [brief, rawText, ranked, fire]);
 
+  function lockScope() {
+    if (verdict.status !== "Ready to quote") return;
+    setBaselines(prev => [...prev, { version: (prev.at(-1)?.version ?? 0) + 1, createdAt: new Date().toISOString(), brief: structuredClone(brief), source: sourceSnapshot }]);
+    setScopeOpen(true);
+    setFlash("Scope baseline saved locally. Client approval is still separate.");
+  }
+
   const runTests = useCallback(() => {
     const r = runSelfTests();
     setReport(r);
@@ -420,6 +463,9 @@ export default function HomePage() {
   }, [fire]);
 
   const loadSample = useCallback(() => {
+    if ((brief.points.length || baselines.length) && !window.confirm("Replace the current workspace with the bakery sample? Export it first if needed.")) return;
+    setBaselines([]);
+    setReplies([]);
     setRawText(SAMPLE_BAKERY_TEXT);
     setReplyText("");
     setBrief(emptyBrief());
@@ -430,9 +476,13 @@ export default function HomePage() {
     setLeftTab("request");
     setFlash("🥐 Sample loaded — analyzing the bakery request…");
     void analyze(SAMPLE_BAKERY_TEXT);
-  }, [analyze]);
+  }, [analyze, brief.points.length, baselines.length]);
 
   const clearAll = useCallback(() => {
+    if (!window.confirm("Clear all local brief, reply history and scope baselines?")) return;
+    setBaselines([]);
+    setReplies([]);
+    setSourceSnapshot("");
     setRawText("");
     setReplyText("");
     setBrief(emptyBrief());
@@ -517,7 +567,7 @@ export default function HomePage() {
       : busy === "reply"
         ? "Reading reply…"
         : brief.points.length > 0
-          ? "Brief ready"
+          ? verdict.status
           : "Waiting for a request";
 
   /* ---------------- render ---------------- */
@@ -541,27 +591,16 @@ export default function HomePage() {
                 <Wordmark />
               </h1>
               <p className="mt-2 hidden font-mono text-[11.5px] font-bold uppercase tracking-wider text-mute sm:block">
-                Messy client request in → verified brief out
+                Messy client request → evidence-linked scope
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 lg:ml-auto">
-            <div
-              className="brut-xs relative flex items-center gap-3 rounded-xl bg-lilac py-1.5 pl-1.5 pr-4"
-              title="Share of points confirmed verbatim"
-            >
-              {readiness === 100 ? (
-                <Burst color="yellow" className="absolute -right-5 -top-6 z-20 size-[60px] rotate-12">
-                  Ready!
-                </Burst>
-              ) : null}
-              <Ring pct={readiness} size={54} />
-              <span className="font-mono text-[11px] font-bold uppercase leading-tight">
-                <span className="block font-display text-[12.5px]">Readiness</span>
-                {confirmedCount}/{brief.points.length} confirmed · {openConflicts} open conflict
-                {openConflicts === 1 ? "" : "s"}
-              </span>
+            <div className={cn("brut-xs rounded-xl px-3 py-2", verdict.status === "Ready to quote" ? "bg-green-tint" : "bg-yellow")} title={verdict.reasons.join("; ")}>
+              <p className="font-mono text-[10px] font-bold uppercase">Quote readiness</p>
+              <strong className="text-sm">{verdict.status}</strong>
+              <p className="text-xs">{verdict.reasons.length ? verdict.reasons[0] : `${confirmedCount} confirmed · ${openConflicts} open conflicts`}</p>
             </div>
 
             <span
@@ -597,6 +636,8 @@ export default function HomePage() {
           </div>
         </header>
 
+        <p className="px-1 text-xs text-mute">Privacy: your workspace is saved locally; Analyze and Reply send text to the server and any configured AI provider. Avoid confidential data without permission.</p>
+        {stale && <p role="alert" className="rounded-lg border-2 border-ink bg-yellow px-3 py-2 text-sm font-bold">Request changed. Re-analyze before applying replies or locking a scope.</p>}
         {/* ============ WORKSPACE ============ */}
         <main className="grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-5">
           <SourceColumn
@@ -641,6 +682,27 @@ export default function HomePage() {
 
         {/* ============ ACTION BAR ============ */}
         <footer className="brut shadow-lime animate-drop-in shrink-0 overflow-hidden rounded-[22px] bg-white [animation-delay:200ms]">
+          {scopeOpen ? (
+            <section className="thin-scroll max-h-[25vh] overflow-auto border-b-2 border-ink bg-cream p-4">
+              <div className="flex items-center justify-between"><h2 className="font-extrabold">Scope baseline {baseline ? `v${baseline.version}` : "not locked"}</h2><button onClick={() => setScopeOpen(false)} aria-label="Close scope panel"><X size={18}/></button></div>
+              <p className="mt-1 text-xs">Local review only, not client signature. Lock only when all blocking issues are addressed.</p>
+              {verdict.reasons.length > 0 && <ul className="mt-2 space-y-1 text-sm">{verdict.reasons.map(r => <li key={r}>• {r}</li>)}</ul>}
+              {baseline && <><h3 className="mt-3 font-bold">{scopeChanges.length ? `${scopeChanges.length} changes since v${baseline.version}` : "No changes since baseline"}</h3>
+                <ul className="space-y-1 text-sm">{scopeChanges.map((c, i) => <li key={i}><b>{c.kind}</b> {c.before?.text}{c.before && c.after ? " → " : ""}{c.after?.text}</li>)}</ul>
+              </>}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Btn tone="green" disabled={verdict.status !== "Ready to quote" || !!baseline && scopeChanges.length === 0} onClick={lockScope}>Lock {baseline ? "new version" : "scope"}</Btn>
+                {baseline && <Btn onClick={() => download(`briefready-v${baseline.version}-proposal.md`, proposalDraft(baseline), "text/markdown")}>Export proposal draft</Btn>}
+                {baseline && <Btn onClick={() => download("briefready-baselines.json", JSON.stringify({ baselines, replies }, null, 2), "application/json")}>Export scope history</Btn>}
+              </div>
+            </section>
+          ) : null}
+          {historyOpen ? (
+            <section className="thin-scroll max-h-[25vh] overflow-auto border-b-2 border-ink bg-white p-4">
+              <div className="flex items-center justify-between"><h2 className="font-extrabold">Client reply history</h2><button onClick={() => setHistoryOpen(false)} aria-label="Close reply history"><X size={18}/></button></div>
+              {replies.length === 0 ? <p>No replies processed yet.</p> : replies.map((r, i) => <details key={r.id} className="mt-2 border-b border-ink pb-2"><summary className="cursor-pointer text-sm font-bold">Reply {i+1} · {new Date(r.createdAt).toLocaleString()}</summary><p className="whitespace-pre-wrap text-sm">{r.text}</p><ul className="mt-1 text-xs">{brief.points.filter(p => p.sourceId === r.id).map(p => <li key={p.id}>• {p.text}</li>)}</ul></details>)}
+            </section>
+          ) : null}
           {logOpen ? (
             <div className="thin-scroll max-h-[20vh] overflow-y-auto border-b-[3px] border-ink bg-cream px-4 py-3 sm:px-5">
               <div className="flex items-center gap-2.5">
@@ -700,6 +762,8 @@ export default function HomePage() {
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2.5 px-4 py-3 sm:px-5">
+            <Btn tone="green" onClick={() => setScopeOpen(v => !v)}>Scope lock {baseline ? `v${baseline.version}` : ""}</Btn>
+            <Btn onClick={() => setHistoryOpen(v => !v)}>Replies ({replies.length})</Btn>
             <Btn onClick={() => setLogOpen((v) => !v)} tone="lilac">
               <History size={15} strokeWidth={2.8} />
               {logOpen ? "Hide change log" : "Change log"}
@@ -754,7 +818,7 @@ export default function HomePage() {
 
             <span
               className="brut-xs ml-auto inline-flex items-center gap-2.5 rounded-xl bg-cream px-3.5 py-2 font-mono text-[11.5px] font-bold uppercase"
-              title="Everything you paste stays in this browser — nothing is sent anywhere except the analysis call."
+              title="Workspace is saved locally. Analyze/reply sends text to the server and configured AI provider."
             >
               <HardDrive size={14} strokeWidth={2.8} aria-hidden />
               <span

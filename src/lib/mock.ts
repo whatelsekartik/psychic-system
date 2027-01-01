@@ -121,8 +121,13 @@ function bakeryPoints(): BriefPoint[] {
 
 const RULES: { type: BriefPoint["type"]; pattern: RegExp; text: (s: string) => string }[] = [
   {
+    type: "deliverable",
+    pattern: /\b(?:website|web app|mobile app|landing page|dashboard|application|design|logo|shop|platform)\b/,
+    text: () => "Deliverable mentioned",
+  },
+  {
     type: "budget",
-    pattern: /(budget|cost|price|pricing|£\s?\d|\$\s?\d|€\s?\d|\b\d{2,}[kK]\b|quote for)/,
+    pattern: /(budget|cost|price|pricing|₹|INR|Rs\.|£\s?\d|\$\s?\d|€\s?\d|\b\d{2,}[kK]\b|quote for)/,
     text: () => "Budget / pricing stated",
   },
   {
@@ -164,13 +169,13 @@ export function heuristicExtract(rawText: string): BriefPoint[] {
     .filter((s) => s.length > 2);
 
   const points: BriefPoint[] = [];
-  const budgetSeen = /(budget|cost|price|pricing|£\s?\d|\$\s?\d|€\s?\d|\b\d{2,}[kK]\b)/i.test(rawText);
+  const budgetSeen = /(budget|cost|price|pricing|₹|INR|Rs\.|£\s?\d|\$\s?\d|€\s?\d|\b\d{2,}[kK]\b)/i.test(rawText);
   const contentSeen = /(photos?|images?|logo|copy|content|wording|assets)/i.test(rawText);
 
   let index = 0;
   for (const sentence of sentences) {
     for (const rule of RULES) {
-      if (!rule.pattern.test(sentence)) continue;
+      if (!rule.pattern.test(sentence.toLowerCase())) continue;
       const duplicate = points.some(
         (p) => p.type === rule.type && (p.quote ?? "").toLowerCase() === sentence.toLowerCase(),
       );
@@ -183,7 +188,7 @@ export function heuristicExtract(rawText: string): BriefPoint[] {
         makePoint({
           id: `hx_${index}`,
           type: rule.type,
-          text: `${rule.text(sentence)} — ${trim(sentence, 70)}`,
+          text: sentence,
           label: uncertain ? "Unclear" : "Confirmed",
           quote: sentence,
           question: uncertain
@@ -232,6 +237,16 @@ export function heuristicExtract(rawText: string): BriefPoint[] {
     );
   }
 
+  for (const [type, text, question] of [
+    ["deliverable", "Deliverable not specified", "What should be delivered?"],
+    ["date", "Delivery date not specified", "When should the agreed deliverables be ready?"],
+    ["responsibility", "Responsibilities not specified", "Who provides assets, feedback and final approval?"],
+  ] as const) {
+    if (!points.some(p => p.type === type)) points.push(makePoint({
+      id: `hx_${type}_missing`, type, text, label: "Missing",
+      question: { text: question, priority: 2, reason: "Required to scope the quote." },
+    }));
+  }
   return points;
 }
 

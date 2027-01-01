@@ -25,7 +25,7 @@ export const PointTypeSchema = z.enum([
 ]);
 export type PointType = z.infer<typeof PointTypeSchema>;
 
-export const VerificationSchema = z.enum(["verified", "downgraded", "not_required"]);
+export const VerificationSchema = z.enum(["verified", "downgraded", "not_required", "reviewed"]);
 export type Verification = z.infer<typeof VerificationSchema>;
 
 export const QuoteSourceSchema = z.enum(["client", "reply"]);
@@ -65,6 +65,7 @@ export const BriefPointSchema = z.object({
   userEdited: z.boolean().default(false),
   /** Which document the verbatim quote was pulled from. */
   quoteSource: QuoteSourceSchema.default("client"),
+  sourceId: z.string().nullable().default(null),
   /** Human readable reason for a downgrade / verification note. */
   verificationNote: z.string().nullable().default(null),
 });
@@ -167,6 +168,7 @@ export function makePoint(seed: PointSeed): BriefPoint {
     question: null as Question | null,
     userEdited: false,
     quoteSource: "client" as const,
+    sourceId: null,
     verificationNote: null as string | null,
   };
   // `seed` may omit any optional field; `base` guarantees the runtime shape.
@@ -230,7 +232,7 @@ function coerceLabel(value: unknown): GapLabel {
   if (raw === "missing" || raw === "gap" || raw === "unknown") return "Missing";
   if (raw === "unclear" || raw === "ambiguous" || raw === "vague" || raw === "partial")
     return "Unclear";
-  return "Confirmed";
+  return raw === "confirmed" ? "Confirmed" : "Unclear";
 }
 
 function coerceQuestion(value: unknown): Question | null {
@@ -270,7 +272,7 @@ export function coercePoints(raw: unknown): BriefPoint[] {
   if (!Array.isArray(raw)) return [];
   const out: BriefPoint[] = [];
   const seen = new Set<string>();
-  for (const item of raw) {
+  for (const item of raw.slice(0, 80)) {
     if (!item || typeof item !== "object") continue;
     const o = item as Record<string, unknown>;
     const text =

@@ -13,10 +13,11 @@
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { guardRequest } from "@/lib/request-guard";
 import { detectHeuristicConflicts, mergeConflicts, verifyBrief } from "@/lib/engine";
 import { callLLM, parseJsonObject } from "@/lib/llm";
 import { mockExtract } from "@/lib/mock";
-import { coercePoints, type BriefPoint, type ExtractResult } from "@/lib/types";
+import { makePoint, coercePoints, type BriefPoint, type ExtractResult } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,7 +55,9 @@ function error(message: string, status: number): NextResponse {
   return NextResponse.json({ error: message }, { status });
 }
 
-export async function POST(request: Request): Promise<NextResponse> {
+export async function POST(request: Request): Promise<Response> {
+  const limited = guardRequest(request);
+  if (limited) return limited;
   let body: z.infer<typeof BodySchema>;
   try {
     const json: unknown = await request.json();
@@ -96,6 +99,17 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   // --- deterministic verification, server side, before anything is returned ---
   const verified = verifyBrief(rawText, points);
+  for (const [type, question] of [
+    ["deliverable", "What are the exact deliverables?"],
+    ["budget", "What is the budget or budget range?"],
+    ["date", "What is the agreed delivery deadline?"],
+    ["responsibility", "Who supplies assets, feedback and final approval?"],
+  ] as const) {
+    if (!verified.some(p => p.type === type)) verified.push(makePoint({
+      id: `missing_${type}`, type, text: `${type} not specified`, label: "Missing",
+      question: { text: question, priority: 2, reason: "Needed for a reliable quote." },
+    }));
+  }
   const detected = detectHeuristicConflicts(rawText, verified);
 
   const result: ExtractResult = {

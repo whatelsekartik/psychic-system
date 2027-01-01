@@ -78,7 +78,8 @@ function MarkedText({
         p.quoteSpan &&
         p.quote &&
         p.quoteSpan.end <= text.length &&
-        p.quoteSpan.end > p.quoteSpan.start,
+        p.quoteSpan.end > p.quoteSpan.start &&
+        text.slice(p.quoteSpan.start, p.quoteSpan.end) === p.quote,
     )
     .map((p) => ({ point: p, start: p.quoteSpan!.start, end: p.quoteSpan!.end }));
 
