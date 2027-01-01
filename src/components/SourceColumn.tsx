@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { useMemo, useState } from "react";
+import { IconSwap } from "./GlassControls";
 import { suggestReplies } from "@/lib/suggest";
 import type { SourceRecord } from "@/lib/scope";
 import type { Brief, BriefPoint } from "@/lib/types";
@@ -270,10 +271,10 @@ export default function SourceColumn(props: SourceColumnProps) {
         {leftTab === "request" ? (
           <>
             {/* ---------------- editor ---------------- */}
-            {editorOpen && <div className="rounded-lg border border-line bg-white overflow-hidden">
+            {editorOpen && <div className="glass-paper rounded-xl border border-line bg-white overflow-hidden">
                 <div className="flex items-center justify-between gap-2 bg-cream px-4 py-3 border-b border-line"><label htmlFor="raw" className="font-semibold text-sm">Paste the raw request</label><span className="text-[11px] text-mute">{wordCount(rawText)} words</span></div>
                 <textarea id="raw" value={rawText} onChange={e=>setRawText(e.target.value)} rows={brief.points.length>0?6:8} spellCheck={false} placeholder="Paste the original email, message or call notes here. Keep the client's wording intact." className="block w-full resize-y bg-white px-4 py-4 text-[15px] leading-relaxed outline-none"/>
-                <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3"><Btn tone="blue" onClick={onAnalyze} disabled={!rawText.trim()||busy!==null} title="Extract and verify the brief">{busy==="extract"?<LoaderCircle size={16} className="animate-spin"/>:<WandSparkles size={16}/>} {busy==="extract"?"Analyzing…":"Analyze request"}</Btn>{busy==="extract"&&<BusyBar label="Reading between the lines"/>}{brief.points.length>0&&!props.stale&&busy===null&&<button className="ml-auto text-xs text-mute underline underline-offset-4" onClick={()=>setSourceEditor(false)}>Hide source editor</button>}</div>
+                <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3"><Btn tone="blue" onClick={onAnalyze} disabled={!rawText.trim()||busy!==null} title="Extract and verify the brief"><IconSwap active={busy==="extract"} from={<WandSparkles size={16}/>} to={<LoaderCircle size={16} className="animate-spin"/>}/> {busy==="extract"?"Analyzing…":"Analyze request"}</Btn>{busy==="extract"&&<BusyBar label="Reading between the lines"/>}{brief.points.length>0&&!props.stale&&busy===null&&<button className="ml-auto text-xs text-mute underline underline-offset-4" onClick={()=>setSourceEditor(false)}>Hide source editor</button>}</div>
               </div>}
             {brief.points.length>0&&rawText.trim()&&!props.stale&&(
               <article className="source-sheet">
@@ -329,7 +330,7 @@ export default function SourceColumn(props: SourceColumnProps) {
 
             <div
               className={cn(
-                "brut-sm relative overflow-hidden rounded-xl bg-cream transition-shadow shadow-none",
+                "glass-paper brut-sm relative overflow-hidden rounded-xl bg-cream transition-shadow",
                 busy === "reply" && "animate-shake-soft",
               )}
             >
@@ -362,11 +363,7 @@ export default function SourceColumn(props: SourceColumnProps) {
                   title={brief.points.length === 0 ? "Analyze a request first" : undefined}
                   wiggle={!!replyText.trim() && brief.points.length > 0}
                 >
-                  {busy === "reply" ? (
-                    <LoaderCircle size={16} strokeWidth={3} className="animate-spin" />
-                  ) : (
-                    <ArrowRight size={16} strokeWidth={3} />
-                  )}
+                  <IconSwap active={busy==="reply"} from={<ArrowRight size={16} strokeWidth={2.5}/>} to={<LoaderCircle size={16} className="animate-spin"/>}/>
                   {busy === "reply" ? "Reading reply…" : "Run reply loop"}
                 </Btn>
                 {busy === "reply" ? <BusyBar label="Matching answers" /> : null}

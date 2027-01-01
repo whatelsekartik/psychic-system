@@ -2,10 +2,8 @@
 
 import {
   Check,
-  ChevronDown,
   CircleHelp,
   ClipboardCheck,
-  Copy,
   ListChecks,
   MessageCircle,
   Pencil,
@@ -22,6 +20,7 @@ import type {
   RankedQuestion,
 } from "@/lib/types";
 import { useCountUp } from "./fx";
+import { GlassSelect, MorphGlyph } from "./GlassControls";
 import { Btn, Chip, NumBubble, SOLID, SectionHead, TabPill, cn, type Tone } from "./ui";
 
 type Tab = "brief" | "conflicts" | "checklist" | "questions";
@@ -134,7 +133,7 @@ function PointCard({
   const downgraded = point.verification === "downgraded";
 
   return (
-    <article id={"brief-point-"+point.id} data-active={active?"true":"false"}
+    <article id={"brief-point-"+point.id} data-active={active?"true":"false"} data-gap={point.label}
       onMouseEnter={() => onHover(point.id)}
       onMouseLeave={() => onHover(null)}
       onClick={() => onSelect(point.id)}
@@ -184,28 +183,9 @@ function PointCard({
 
         {/* label dropdown — a sticker you can change */}
         <span className="relative ml-auto inline-flex items-center">
-          <select
-            value={point.label}
-            aria-label="Gap label"
-            onClick={(e) => e.stopPropagation()}
-            onChange={(e) => onUpdate(point.id, { label: e.target.value as GapLabel })}
-            className={cn(
-              "cursor-pointer appearance-none rounded-lg border border-line py-1.5 pl-3 pr-8 font-mono text-[11.5px] font-bold uppercase shadow-none outline-none transition-transform  ",
-              LABEL_SOLID[point.label],
-            )}
-          >
-            {LABELS.map((l) => (
-              <option key={l} value={l}>
-                {l}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            size={14}
-            strokeWidth={3.5}
-            className="pointer-events-none absolute right-2"
-            aria-hidden
-          />
+          <GlassSelect value={point.label} label="Gap label" status={point.label} onChange={v=>onUpdate(point.id,{label:v as GapLabel})}
+            options={LABELS.map(l=>({value:l,label:l,status:l}))} minWidth={170}
+            className={cn("glass-gap-select font-mono text-[11.5px] uppercase",LABEL_SOLID[point.label])}/>
         </span>
       </div>
 
@@ -445,7 +425,7 @@ function ConflictCard({
               }
             }}
           >
-            {copied ? <Check size={15} strokeWidth={3.5} /> : <Copy size={15} strokeWidth={2.8} />}
+            <MorphGlyph name={copied?"check":"copy"} size={15}/>
             {copied ? "Copied!" : "Copy question"}
           </Btn>
         </div>
@@ -771,7 +751,7 @@ export default function BriefColumn({
                 disabled={ranked.length === 0}
                 wiggle={ranked.length > 0 && !copied}
               >
-                {copied ? <Check size={15} strokeWidth={3.5} /> : <Copy size={15} strokeWidth={2.8} />}
+                <MorphGlyph name={copied?"check":"copy"} size={15}/>
                 {copied ? "Copied!" : "Copy 5 Questions"}
               </Btn>
               {ranked.length > 5 ? (

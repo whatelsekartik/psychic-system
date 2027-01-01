@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, Copy, FileText, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, FileText, X } from "lucide-react";
 import type { Brief, RankedQuestion } from "@/lib/types";
 import { Btn, cn } from "./ui";
+import { MorphGlyph } from "./GlassControls";
 
 type Props = {
   brief: Brief;
@@ -50,9 +51,9 @@ export default function DecisionDesk({brief,ranked,initialIndex,onClose,onInspec
   function advance(next:number){setIndex(next);setCopied(false)}
   async function copyQuestion(){if(!q)return;try{await navigator.clipboard.writeText(q.text);setCopied(true)}catch{setCopied(false)}}
   const close=()=>{if(!draftCount||window.confirm("Close the desk and discard the unprepared answer drafts?"))onClose()};
-  return <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/65 p-3 sm:p-6" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}>
-    <div ref={panel} className="decision-desk animate-drop-in flex max-h-[calc(100dvh-24px)] w-full max-w-[1100px] flex-col overflow-hidden rounded-xl border border-ink bg-canvas shadow-2xl sm:max-h-[90dvh]" role="dialog" aria-modal="true" aria-labelledby="decision-desk-title">
-      <header className="flex items-center justify-between gap-3 bg-ink px-4 py-4 text-white sm:px-7">
+  return <div className="glass-scrim fixed inset-0 z-[110] flex items-center justify-center p-3 sm:p-6" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)close()}}>
+    <div ref={panel} className="glass-dialog decision-desk animate-drop-in flex max-h-[calc(100dvh-24px)] w-full max-w-[1100px] flex-col overflow-hidden rounded-2xl border border-ink sm:max-h-[90dvh]" role="dialog" aria-modal="true" aria-labelledby="decision-desk-title">
+      <header className="glass-dark-header flex items-center justify-between gap-3 bg-ink px-4 py-4 text-white sm:px-7">
         <div className="flex min-w-0 items-center gap-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-md bg-brand text-ink"><FileText size={20} strokeWidth={1.8}/></span>
           <div><p className="font-mono text-[10px] uppercase tracking-widest text-[#b9b4aa]">BriefReady / Focus mode</p><h2 id="decision-desk-title" className="workspace-heading text-lg sm:text-2xl">Decision desk<span className="text-brand">.</span></h2></div>
@@ -74,14 +75,14 @@ export default function DecisionDesk({brief,ranked,initialIndex,onClose,onInspec
               <div className="flex flex-wrap items-center gap-2"><span className={cn("rounded-md px-2 py-1 text-[11px] font-semibold",q.priority===1?"bg-brand text-ink":"bg-cream text-mute")}>Priority {q.priority}</span><span className="text-xs text-mute">{q.kind==="conflict"?"Trade-off":"Clarification"}</span></div>
               <h3 className="workspace-heading mt-4 break-words text-[clamp(24px,3vw,39px)] leading-[1.06]">{q.text}</h3>
               <p className="mt-3 break-words text-sm leading-relaxed text-mute">{q.reason}</p>
-              <div className="mt-5 flex flex-wrap gap-2"><Btn onClick={copyQuestion}>{copied?<Check size={14}/>:<Copy size={14}/>} {copied?"Copied":"Copy question"}</Btn><button onClick={onCopyAll} className="px-2 text-xs font-medium text-mute underline underline-offset-4">Copy top questions</button></div>
+              <div className="mt-5 flex flex-wrap gap-2"><Btn onClick={copyQuestion}><MorphGlyph size={14} name={copied?"check":"copy"}/> {copied?"Copied":"Copy question"}</Btn><button onClick={onCopyAll} className="px-2 text-xs font-medium text-mute underline underline-offset-4">Copy top questions</button></div>
               <label className="mt-6 block text-sm font-semibold" htmlFor="desk-answer">Client’s actual answer <span className="font-normal text-mute">· optional</span></label>
               <textarea id="desk-answer" className="mt-2 min-h-28 w-full resize-y rounded-lg border border-line bg-white p-3 text-sm leading-relaxed" rows={4} maxLength={4000} placeholder="Paste what they said. Leave blank if the answer is still pending." value={drafts[q.key]??""} onChange={e=>setDrafts(d=>({...d,[q.key]:e.target.value}))}/>
               {prepared.length>20_000&&<p role="alert" className="mt-2 text-xs text-blue">The combined answers exceed the 20,000-character limit. Shorten the drafts before preparing a reply.</p>}<p className="mt-2 text-[11px] text-mute">Drafts stay in this desk until you send them to the reply editor. Nothing is sent to your client.</p>
             </section>
           </div>
         </div>
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-white px-4 py-3 sm:px-7">
+        <footer className="glass-dialog-footer flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 sm:px-7">
           <div aria-label="Open questions" className="flex max-w-full flex-wrap items-center gap-2">
             <Btn disabled={index<=0} onClick={()=>advance(index-1)}><ArrowLeft size={15}/> Previous</Btn>
             <Btn disabled={index>=ranked.length-1} onClick={()=>advance(index+1)}>Next <ArrowRight size={15}/></Btn>

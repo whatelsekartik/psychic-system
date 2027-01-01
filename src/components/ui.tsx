@@ -1,6 +1,6 @@
 /**
  * BriefReady — editorial UI primitives.
- * Solid colours, ink outlines, hard offset shadows. No gradients, no blur.
+ * Warm paper, restrained glass layers, crisp ink outlines. No gradients.
  * Label meaning is carried by colour AND border style (solid / dashed / dotted)
  * AND text, so nothing depends on hue alone.
  */
@@ -117,7 +117,7 @@ export function Btn({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "brut-xs lift press inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-[13px] font-semibold",
+        "glass-button brut-xs lift press inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-[13px] font-semibold",
         tone === "yellow" || tone==="blue" ? "bg-brand text-ink border-brand" : SOLID[tone],
         !disabled && wiggle && "animate-wiggle-loop",
 
@@ -187,7 +187,7 @@ export function TabPill({
       aria-controls={controls}
       onClick={onClick}
       className={cn(
-        "relative inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-2 text-[12px] font-semibold transition-colors",
+        "glass-tab relative inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-2 text-[12px] font-semibold transition-colors",
         active ? "bg-ink text-white" : "text-mute hover:bg-cream",
       )}
     >

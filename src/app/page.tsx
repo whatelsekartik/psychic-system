@@ -2,11 +2,10 @@
 
 import {
   ArrowRight,
-  Check,
   Copy,
   Download,
   History,
-  Trash2, FileText, Plus, Command, MoreHorizontal, ChevronRight, Menu,
+  Trash2, FileText, Plus, Command, MoreHorizontal, ChevronRight,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -22,6 +21,7 @@ import {
 import SourceColumn from "@/components/SourceColumn";
 import DecisionDesk from "@/components/DecisionDesk";
 import StudioMenu from "@/components/StudioMenu";
+import { GlassSelect, GlassActionMenu, MorphGlyph } from "@/components/GlassControls";
 import NegotiationStudio, { type StudioView } from "@/components/NegotiationStudio";
 import { emptyNegotiation, NegotiationSchema, StageSchema, event, type Negotiation } from "@/lib/negotiation";
 import { Btn, cn, type ReplyMeta, type SourceMeta } from "@/components/ui";
@@ -576,7 +576,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
   /* ---------------- keyboard shortcuts ---------------- */
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if(deskIndex!==null||menuOpen)return;
+      if(e.defaultPrevented||deskIndex!==null||menuOpen)return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==="k") {e.preventDefault();setPalette(v=>!v);setQuery("");return;}
       if (palette) {if(e.key==="Escape")setPalette(false);return;}
       const t = e.target as HTMLElement | null;
@@ -585,6 +585,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
         (t.tagName === "INPUT" ||
           t.tagName === "TEXTAREA" ||
           t.tagName === "SELECT" ||
+          !!t.closest(".glass-floating, [role=combobox]") ||
           t.isContentEditable);
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
 
@@ -659,7 +660,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
             <span className="brand-mascot grid size-9 place-items-center overflow-visible"><Mascot mood={mood} className="!size-9"/></span><span className="text-xl sm:text-[23px]"><Wordmark/></span>
           </button>
           <div className="studio-island-context">
-            <label className="studio-island-project"><span className="sr-only">Active project</span><select aria-label="Active project" value={project.id} disabled={busy!==null} onChange={e=>onProject(e.target.value)}>{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+            <div className="studio-island-project"><GlassSelect label="Active project" value={project.id} options={projects.map(p=>({value:p.id,label:p.name}))} onChange={onProject} disabled={busy!==null} dark minWidth={230}/></div>
             <button title="New project" aria-label="New project" disabled={busy!==null} onClick={onCreate} className="studio-island-icon"><Plus size={16}/></button>
             <ChevronRight size={14} className="studio-island-chevron" aria-hidden/>
             <span className="studio-island-location" title={view}><span aria-hidden className="studio-location-dot"/><span key={view} className="studio-location-name">{view}</span></span>
@@ -667,7 +668,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
           <div className="studio-island-actions">
             <span className="studio-island-live" data-busy={!!busy} title={busy?"Processing":savedAt?"Saved locally":"Stored in this browser"}><span aria-hidden/>{busy?"Working":savedAt?"Saved":"Local"}</span>
             <button title="Command palette" aria-label="Command palette" onClick={()=>{setPalette(true);setQuery("")}} className="studio-island-icon"><Command size={17}/></button>
-            <button type="button" aria-label="Open menu" aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="studio-menu" onClick={()=>setMenuOpen(true)} className="studio-menu-trigger"><span>Menu</span><Menu size={19} strokeWidth={2}/></button>
+            <button type="button" aria-label="Open menu" aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="studio-menu" onClick={()=>setMenuOpen(true)} className="studio-menu-trigger"><span>Menu</span><MorphGlyph name={menuOpen?"close":"menu"} size={19}/></button>
           </div>
         </nav>
       </div>
@@ -682,14 +683,14 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
             <div className="flex flex-wrap items-center gap-2">
               {busy&&<span className="flex items-center gap-1.5"><span className="brand-mascot"><Mascot mood={mood} className="!size-10"/></span><span className="text-xs text-mute" role="status">{busy==="extract"?"Analyzing…":"Reading reply…"}</span></span>}
               <div role="status" className={cn("flex items-center gap-2 rounded-md px-3 py-2 text-xs font-medium",verdict.status==="Ready to quote"?"bg-green-tint text-[#33573b]":verdict.status==="Not started"?"bg-cream text-mute":"bg-yellow-tint text-[#80501f]")} title={verdict.reasons.join("; ")}><span className="size-2 rounded-full bg-current" aria-hidden/>{verdict.status}</div>
-              <details className="workspace-menu relative z-30" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false}}><summary aria-label="Project actions" className="flex items-center gap-1.5 rounded-md border border-line bg-white px-3 py-2 text-xs font-medium"><MoreHorizontal size={16}/> Actions</summary><div className="studio-glass-popover absolute right-0 top-10 grid min-w-48 gap-1 rounded-xl border border-line p-2 shadow-lg"><Btn disabled={busy!==null} onClick={loadSample}>Load sample: Bakery</Btn><Btn onClick={onRename}>Rename project</Btn><Btn disabled={busy!==null} onClick={clearAll}><Trash2 size={14}/> Clear workspace</Btn><Btn onClick={()=>setMotion(v=>!v)}>Motion {motion?"on":"off"}</Btn><Btn onClick={()=>setHelpOpen(true)}>Shortcuts</Btn><Btn onClick={runTests}>Self-test</Btn></div></details>
+              <GlassActionMenu label="Project actions" icon={<MoreHorizontal size={16}/>}><Btn disabled={busy!==null} onClick={loadSample}>Load sample: Bakery</Btn><Btn onClick={onRename}>Rename project</Btn><Btn disabled={busy!==null} onClick={clearAll}><Trash2 size={14}/> Clear workspace</Btn><Btn onClick={()=>setMotion(v=>!v)}>Motion {motion?"on":"off"}</Btn><Btn onClick={()=>setHelpOpen(true)}>Shortcuts</Btn><Btn onClick={runTests}>Self-test</Btn></GlassActionMenu>
             </div>
           </header>
           <div className="mb-5 mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-mute">
               <span className="font-mono text-[10px] uppercase tracking-[.12em]">Stage</span>
               <span className="font-semibold text-ink">{String(stageIndex+1).padStart(2,"0")} / 07 · {negotiation.stage}</span><span aria-hidden className="ml-1 flex gap-[3px]">{StageSchema.options.map((st,i)=><span key={st} className={cn("h-1 w-2.5 rounded-sm",i<=stageIndex?"bg-brand":"bg-line")}/>)}</span>
-              <details className="workspace-menu relative" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false}}><summary className="rounded px-2 py-1 hover:bg-white">Change</summary><div className="absolute left-0 top-7 z-30 grid w-44 gap-1 rounded-md border border-line bg-white p-2 shadow-lg">{StageSchema.options.map((stage,i)=><button key={stage} className="rounded px-2 py-1.5 text-left text-xs hover:bg-cream" onClick={()=>goStage(stage,i)}>{i+1} · {stage}</button>)}</div></details>
+              <GlassActionMenu label="Change" className="glass-stage-trigger" minWidth={190}>{StageSchema.options.map((stage,i)=><button key={stage} type="button" className="glass-stage-option" onClick={()=>goStage(stage,i)}><span>{String(i+1).padStart(2,"0")} · {stage}</span>{stage===negotiation.stage&&<MorphGlyph name="check" size={14}/>}</button>)}</GlassActionMenu>
             </div>
             <p className="text-[11px] text-mute" title="Analyze and Reply send text to the configured AI provider. Do not submit confidential material without permission.">{savedAt?"Saved locally":"Stored in this browser"} · {brief.points.length} requirements · {confirmedCount} confirmed · {openConflicts} open conflicts</p>
           </div>
@@ -788,7 +789,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
                 {changelog.length}
               </span>
             </Btn>
-            <details className="workspace-menu relative" onClick={e=>{if((e.target as HTMLElement).closest("button"))e.currentTarget.open=false}}><summary className="flex items-center gap-1 rounded-md px-3 py-2 text-sm font-medium text-mute hover:bg-cream"><MoreHorizontal size={15}/> Export & copy</summary><div className="absolute left-0 top-10 z-30 sm:left-auto sm:right-0 grid min-w-48 gap-1 rounded-md border border-line bg-white p-2 shadow-lg">
+            <GlassActionMenu label="Export & copy" icon={<MoreHorizontal size={15}/>}>
             <Btn
               onClick={() => {
                 download("briefready-brief.md", toMarkdown(brief, rawText, ranked), "text/markdown");
@@ -810,14 +811,14 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
               Export Text
             </Btn>
             <Btn onClick={copyQuestions} disabled={ranked.length === 0}>
-              {copied ? <Check size={15} strokeWidth={3.5} /> : <Copy size={15} strokeWidth={2.8} />}
+              <MorphGlyph name={copied?"check":"copy"} size={15}/>
               {copied ? "Copied!" : "Copy questions"}
             </Btn>
             <Btn onClick={copyBrief} disabled={brief.points.length === 0} title="Copy the whole brief as Markdown">
               <Copy size={15} strokeWidth={2.8} />
               Copy brief
             </Btn>
-            </div></details>
+            </GlassActionMenu>
             {brief.points.length>0&&<Btn tone="blue" disabled={!ranked.length||busy!==null||stale} onClick={()=>setDeskIndex(0)}>{ranked.length?"Review next decision":"All decisions reviewed"} <ArrowRight size={15}/></Btn>}
           </div>
         </footer>}
@@ -868,8 +869,8 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
       </div></div>
       {menuOpen&&<StudioMenu active={view} close={()=>setMenuOpen(false)} navigate={setView} onDecision={()=>setDeskIndex(0)} onSample={loadSample} onCommand={()=>{setPalette(true);setQuery("")}} onHelp={()=>setHelpOpen(true)} onMotion={()=>setMotion(v=>!v)} openCount={ranked.length} busy={busy!==null} stale={stale} motion={motion} mood={mood}/>}
       {deskIndex!==null&&<DecisionDesk key={deskIndex} brief={brief} ranked={ranked} initialIndex={deskIndex} onClose={closeDesk} onInspect={inspectDecision} onPrepareReply={prepareDeskReply} onCopyAll={copyQuestions}/>}
-      {newPoint&&<div role="dialog" aria-modal="true" aria-label="Add requirement" className="fixed inset-0 z-[100] grid place-items-center bg-black/40 p-4"><section className="brut w-full max-w-md rounded-xl bg-white p-5"><h2 className="text-xl font-extrabold">Propose a scope item</h2><p className="text-xs text-mute">This starts as unclear until reviewed. It does not change a locked baseline.</p><select className="my-3 w-full rounded-lg border border-line p-2" value={manualType} onChange={e=>setManualType(PointTypeSchema.parse(e.target.value))}>{PointTypeSchema.options.map(t=><option key={t}>{t}</option>)}</select><textarea autoFocus className="w-full rounded-lg border border-line p-3" rows={4} value={manualText} onChange={e=>setManualText(e.target.value)} placeholder="What would be added or changed?"/><div className="mt-3 flex justify-end gap-2"><Btn onClick={()=>setNewPoint(false)}>Cancel</Btn><Btn tone="green" disabled={!manualText.trim()} onClick={()=>addManualPoint(manualText,manualType)}>Add proposal</Btn></div></section></div>}
-      {palette&&<div role="dialog" aria-modal="true" aria-label="Command palette" className="fixed inset-0 z-[100] grid place-items-start bg-black/40 p-4 pt-[15vh]" onClick={()=>setPalette(false)}><div className="brut w-full max-w-lg mx-auto rounded-xl bg-white p-4" onClick={e=>e.stopPropagation()}><div className="flex items-center justify-between"><h2 className="font-extrabold">Go anywhere</h2><button onClick={()=>setPalette(false)} aria-label="Close command palette"><X size={18}/></button></div><input autoFocus value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search workspace…" className="mt-3 w-full rounded-lg border border-line px-3 py-2"/><div className="mt-2 space-y-1">{VIEWS.filter(v=>v.toLowerCase().includes(query.toLowerCase())).map(v=><button key={v} onClick={()=>{setView(v);setPalette(false)}} className="block w-full rounded-lg px-3 py-2 text-left font-bold hover:bg-yellow">{v}</button>)}</div></div></div>}
+      {newPoint&&<div role="dialog" aria-modal="true" aria-label="Add requirement" className="glass-scrim fixed inset-0 z-[100] grid place-items-center p-4"><section className="glass-dialog brut w-full max-w-md rounded-2xl p-5"><h2 className="text-xl font-extrabold">Propose a scope item</h2><p className="text-xs text-mute">This starts as unclear until reviewed. It does not change a locked baseline.</p><GlassSelect className="my-3 w-full" label="Requirement type" value={manualType} onChange={v=>setManualType(PointTypeSchema.parse(v))} options={PointTypeSchema.options.map(t=>({value:t,label:t}))}/><textarea autoFocus className="w-full rounded-lg border border-line p-3" rows={4} value={manualText} onChange={e=>setManualText(e.target.value)} placeholder="What would be added or changed?"/><div className="mt-3 flex justify-end gap-2"><Btn onClick={()=>setNewPoint(false)}>Cancel</Btn><Btn tone="green" disabled={!manualText.trim()} onClick={()=>addManualPoint(manualText,manualType)}>Add proposal</Btn></div></section></div>}
+      {palette&&<div role="dialog" aria-modal="true" aria-label="Command palette" className="glass-scrim fixed inset-0 z-[100] grid place-items-start p-4 pt-[15vh]" onClick={()=>setPalette(false)}><div className="glass-dialog brut w-full max-w-lg mx-auto rounded-2xl p-4" onClick={e=>e.stopPropagation()}><div className="flex items-center justify-between"><h2 className="font-extrabold">Go anywhere</h2><button onClick={()=>setPalette(false)} aria-label="Close command palette"><X size={18}/></button></div><input autoFocus value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search workspace…" className="mt-3 w-full rounded-lg border border-line px-3 py-2"/><div className="mt-2 space-y-1">{VIEWS.filter(v=>v.toLowerCase().includes(query.toLowerCase())).map(v=><button key={v} onClick={()=>{setView(v);setPalette(false)}} className="block w-full rounded-lg px-3 py-2 text-left font-bold hover:bg-yellow">{v}</button>)}</div></div></div>}
 
       {/* ============ TOAST ============ */}
       {flash ? (
@@ -877,7 +878,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
           key={flash}
           role="status"
           aria-live="polite"
-          className="brut-sm shadow-lime animate-toast pointer-events-none fixed bottom-6 left-1/2 z-[90] max-w-[92vw] -translate-x-1/2 rounded-xl bg-yellow px-5 py-2.5 text-[14px] font-extrabold"
+          className="glass-toast brut-sm animate-toast pointer-events-none fixed bottom-6 left-1/2 z-[90] max-w-[92vw] -translate-x-1/2 rounded-xl bg-yellow px-5 py-2.5 text-[14px] font-extrabold"
         >
           {flash}
         </div>

@@ -40,7 +40,7 @@ export function ShortcutsOverlay({ open, onClose }: { open: boolean; onClose: ()
 
   return (
     <div
-      className="fixed inset-0 z-[95] flex items-center justify-center bg-ink/70 p-4"
+      className="glass-scrim fixed inset-0 z-[95] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Keyboard shortcuts"
@@ -48,7 +48,7 @@ export function ShortcutsOverlay({ open, onClose }: { open: boolean; onClose: ()
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="brut shadow-lime animate-pop-rot w-full max-w-lg overflow-hidden rounded-xl bg-white">
+      <div className="glass-dialog brut animate-pop-rot w-full max-w-lg overflow-hidden rounded-2xl">
         <header className="flex items-center gap-3 border-b border-line bg-yellow px-4 py-2.5">
           <Keyboard size={18} strokeWidth={3} aria-hidden />
           <h2 className="font-display text-[15px] uppercase">Keyboard shortcuts</h2>

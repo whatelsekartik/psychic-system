@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { ArrowRight, ArrowDownRight, X, FileText, ScanLine, Network, Users, Command, Sparkles } from "lucide-react";
+import { ArrowRight, X, FileText, ScanLine, Network, Users, Command, Sparkles } from "lucide-react";
+import { MorphGlyph } from "./GlassControls";
 import { Wordmark, Mascot } from "./fx";
 import type { StudioView } from "./NegotiationStudio";
 import type { Mood } from "./fx";
@@ -46,7 +47,7 @@ export default function StudioMenu({active,close,navigate,onDecision,onSample,on
     <div className="br-menu-backdrop" aria-hidden><div className="br-menu-fins">{Array.from({length:7},(_,i)=><i key={i} style={{transform:`translateY(${i*13}vh) rotate(${-30+i*2}deg)`}}/>)}</div></div>
     <section className="br-menu-pane">
       <div className="br-menu-top"><span className="flex items-center gap-2"><span className="brand-mascot"><Mascot mood={mood} className="!size-9"/></span><span className="text-[19px]"><Wordmark/></span></span><ArrowRight className="ml-auto mr-4 hidden text-white/65 sm:block" size={19}/><button type="button" aria-label="Close menu" title="Close menu" onClick={close} autoFocus><X size={22} strokeWidth={1.7}/></button></div>
-      <nav className="br-menu-routes" aria-label="Workspace sections">{views.map((view,i)=><button key={view} type="button" aria-current={active===view?"page":undefined} style={{animationDelay:`${70+i*35}ms`}} onClick={()=>route(view)}><span>{view}</span>{active===view?<ArrowDownRight/>:<ArrowRight/>}</button>)}</nav>
+      <nav className="br-menu-routes" aria-label="Workspace sections">{views.map((view,i)=><button key={view} type="button" aria-current={active===view?"page":undefined} style={{animationDelay:`${70+i*35}ms`}} onClick={()=>route(view)}><span>{view}</span><MorphGlyph name={active===view?"diagonal":"arrow"}/></button>)}</nav>
       <div className="br-menu-more"><small>Workspace tools</small>
         <button onClick={()=>{close();onCommand()}}><Command size={14}/> Quick actions <kbd>⌘ K</kbd></button>
         <button disabled={busy} onClick={()=>{close();onSample()}}><Sparkles size={14}/> Load bakery example</button>
