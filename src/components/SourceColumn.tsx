@@ -2,22 +2,20 @@
 
 import {
   ArrowRight,
-  Check,
+  ChevronDown, Pencil,
   FileText,
   LoaderCircle,
   MessageSquareText,
-  Sparkles,
   WandSparkles,
 } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { suggestReplies } from "@/lib/suggest";
+import type { SourceRecord } from "@/lib/scope";
 import type { Brief, BriefPoint } from "@/lib/types";
 
 import {
   Btn,
-  Chip,
-  SectionHead,
   TabPill,
   cn,
   type ReplyMeta,
@@ -44,8 +42,17 @@ interface SourceColumnProps {
   busy: "extract" | "reply" | null;
   sourceMeta: SourceMeta | null;
   replyMeta: ReplyMeta | null;
+  lastReply?: SourceRecord;
 }
 
+function ProviderStatus({meta}:{meta:SourceMeta|ReplyMeta|null}) {
+  if(!meta)return null;
+  const local=meta.mode==="mock";
+  const missing=!!meta.note?.includes("No model key configured");
+  const label=local?(missing?"Local mode · no AI key":"Local fallback · AI unavailable"):meta.mode==="groq"?`Groq · ${meta.model.replace(/^openai\//,"")}`:`${meta.mode} · ${meta.model}`;
+  const badge=<span className="provider-status"><span aria-hidden className={local?"provider-dot provider-local":"provider-dot provider-live"}/>{label}</span>;
+  return meta.note?<details className="provider-details"><summary title={meta.model}>{badge}<ChevronDown size={12}/></summary><p role="note">{meta.note}</p></details>:<span title={meta.model}>{badge}</span>;
+}
 /* ------------------------------------------------------------------ *
  * Verbatim highlighter
  *
@@ -212,14 +219,14 @@ export default function SourceColumn(props: SourceColumnProps) {
   } = props;
 
   const openCount = brief.points.filter((p) => p.label !== "Confirmed").length;
-  const replyMarks = brief.points.filter((p) => p.quoteSource === "reply").length;
   const clientMarks = brief.points.filter(
     (p) => p.quoteSpan && p.quoteSource === "client",
   ).length;
-  const confirmed = brief.points.filter((p) => p.label === "Confirmed").length;
-  const unclear = brief.points.filter((p) => p.label === "Unclear").length;
-  const missing = brief.points.filter((p) => p.label === "Missing").length;
   const negations = brief.points.filter((p) => p.negationRisk).length;
+  const latestReply=props.lastReply;
+  const latestReplyPoints=latestReply?brief.points.filter(p=>p.quoteSource==="reply"&&(p.sourceId===latestReply.id||!p.sourceId)):brief.points.filter(p=>p.quoteSource==="reply");
+  const evidenceReply=latestReply?.text??replyText;
+  const latestReplyMarks=latestReplyPoints.filter(p=>p.quote&&p.quoteSpan&&evidenceReply.slice(p.quoteSpan.start,p.quoteSpan.end)===p.quote).length;
   const suggestions = useMemo(
     () => (leftTab === "reply" ? suggestReplies(brief.points) : []),
     [leftTab, brief.points],
@@ -228,12 +235,13 @@ export default function SourceColumn(props: SourceColumnProps) {
   const editorOpen = props.stale || busy==="extract" || (sourceEditor ?? brief.points.length===0) || !brief.points.length;
 
   return (
-    <section className="brut animate-slam-left flex flex-col overflow-hidden rounded-xl bg-white">
+    <section className="brief-source-pane min-w-0 flex flex-col bg-white">
+      <header className="case-pane-heading"><p className="font-mono text-[10px] uppercase tracking-[.16em] text-mute">01 / Material</p><h2 className="workspace-heading text-[22px]">Source document<span className="text-brand">.</span></h2></header>
       {/* tabs */}
       <div
         role="tablist"
         aria-label="Source panels"
-        className="flex shrink-0 gap-2 border-b border-line bg-cream p-2.5"
+        className="case-tabs flex shrink-0 gap-1 border-b border-line px-4 sm:px-6"
       >
         <TabPill
           active={leftTab === "request"}
@@ -241,16 +249,15 @@ export default function SourceColumn(props: SourceColumnProps) {
           icon={<FileText size={16} strokeWidth={2.6} />}
           controls="panel-source"
         >
-          Client request
+          Request
         </TabPill>
         <TabPill
           active={leftTab === "reply"}
           onClick={() => setLeftTab("reply")}
           icon={<MessageSquareText size={16} strokeWidth={2.6} />}
-          count={openCount}
           controls="panel-source"
         >
-          Client reply
+          Reply
         </TabPill>
       </div>
 
@@ -258,103 +265,29 @@ export default function SourceColumn(props: SourceColumnProps) {
         id="panel-source"
         role="tabpanel"
         aria-label={leftTab === "request" ? "Client request" : "Client reply"}
-        className="thin-scroll flex-1 space-y-4 p-4 sm:p-5"
+        className="flex-1 min-w-0 space-y-5 p-4 sm:p-6"
       >
         {leftTab === "request" ? (
           <>
             {/* ---------------- editor ---------------- */}
-            {editorOpen ? <div
-              className={cn(
-                "brut-sm relative overflow-hidden rounded-xl bg-cream transition-shadow shadow-none",
-                busy === "extract" && "animate-shake-soft",
-              )}
-            >
-              {busy === "extract" ? (
-                <span
-                  className="animate-scan pointer-events-none absolute inset-x-0 top-0 z-10 h-2 border-y-[2.5px] border-line bg-blue"
-                  aria-hidden
-                />
-              ) : null}
-              <BoxBar
-                htmlFor="raw"
-                title="Paste the raw request"
-                meta={`${wordCount(rawText)} words · ${rawText.length} chars`}
-                tone="yellow"
-              />
-              <textarea
-                id="raw"
-                value={rawText}
-                onChange={(e) => setRawText(e.target.value)}
-                rows={brief.points.length > 0 ? 6 : 8}
-                spellCheck={false}
-                placeholder="Email, Slack message, call notes — paste exactly what the client wrote, typos and all ✨"
-                className="block w-full resize-none bg-white px-4 py-3 text-[15px] font-normal leading-[1.65] outline-none"
-              />
-              <div className="flex flex-wrap items-center gap-2 border-t border-line bg-cream p-3">
-                <Btn
-                  tone="blue"
-                  onClick={onAnalyze}
-                  disabled={!rawText.trim() || busy !== null}
-                  title="Extract and verify the brief"
-                  wiggle={!brief.points.length}
-                >
-                  {busy === "extract" ? (
-                    <LoaderCircle size={16} strokeWidth={3} className="animate-spin" />
-                  ) : (
-                    <WandSparkles size={16} strokeWidth={3} />
-                  )}
-                  {busy === "extract" ? "Analyzing…" : "Analyze request"}
-                </Btn>
-                {busy === "extract" ? (
-                  <BusyBar label="Reading between the lines" />
-                ) : (
-                  <span
-                    className="max-w-full break-all text-[10px] font-mono text-mute"
-                    title={sourceMeta?.note}
-                  >
-                    {sourceMeta ? `${sourceMeta.mode} · ${sourceMeta.model}` : "extractor idle"}
-                  </span>
-                )}
-              </div>
-            {brief.points.length>0&&!props.stale&&busy===null&&<button className="block w-full border-t border-line bg-white py-2 text-xs text-mute hover:bg-cream" onClick={()=>setSourceEditor(false)}>Hide source editor</button>}
-            </div> : <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-cream p-3"><div><p className="font-mono text-[10px] uppercase tracking-wide text-mute">Original client request</p><p className="mt-1 text-sm font-semibold">{wordCount(rawText)} words · {clientMarks} grounded quotes</p>{sourceMeta&&<p className="mt-1 break-all font-mono text-[10px] text-mute">{sourceMeta.mode} · {sourceMeta.model}</p>}</div><Btn onClick={()=>setSourceEditor(true)}>Edit source</Btn></div>}
-
-            {/* the extractor note stays near the request so the active mode is visible */}
-            {sourceMeta?.note ? (
-              <p className="animate-pop-rot rounded-xl border border-dashed border-line bg-yellow-tint px-3.5 py-2.5 text-[13.5px] font-semibold">
-                💡 {sourceMeta.note}
-              </p>
-            ) : null}
-
-            {/* ---------------- rendered request ---------------- */}
-            {brief.points.length > 0 && rawText.trim() ? (
-              <div className="space-y-3">
-                <SectionHead
-                  icon={<Sparkles size={18} strokeWidth={2.6} />}
-                  title="Quotes, highlighted"
-                  right={`${clientMarks} grounded`}
-                  tone="green"
-                />
-                <p className="brut-sm animate-pop-rot rounded-xl bg-cream px-5 py-4 text-[15px] font-normal leading-[1.9]">
-                  <MarkedText
-                    text={rawText}
-                    points={brief.points}
-                    source="client"
-                    activePointId={activePointId}
-                    onHoverPoint={onHoverPoint}
-                    onSelectPoint={onSelectPoint}
-                  />
-                </p>
-                <p className="flex flex-wrap items-center gap-2 px-1 text-[13px] font-semibold text-mute">
-                  Hover a card (or any highlight) to see where the client said it.
-                  <Chip tone="green">confirmed</Chip>
-                  <Chip tone="yellow" className="border-dashed">
-                    unclear
-                  </Chip>
-                </p>
-              </div>
-            ) : null}
-
+            {editorOpen && <div className="rounded-lg border border-line bg-white overflow-hidden">
+                <div className="flex items-center justify-between gap-2 bg-cream px-4 py-3 border-b border-line"><label htmlFor="raw" className="font-semibold text-sm">Paste the raw request</label><span className="text-[11px] text-mute">{wordCount(rawText)} words</span></div>
+                <textarea id="raw" value={rawText} onChange={e=>setRawText(e.target.value)} rows={brief.points.length>0?6:8} spellCheck={false} placeholder="Paste the original email, message or call notes here. Keep the client's wording intact." className="block w-full resize-y bg-white px-4 py-4 text-[15px] leading-relaxed outline-none"/>
+                <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-3"><Btn tone="blue" onClick={onAnalyze} disabled={!rawText.trim()||busy!==null} title="Extract and verify the brief">{busy==="extract"?<LoaderCircle size={16} className="animate-spin"/>:<WandSparkles size={16}/>} {busy==="extract"?"Analyzing…":"Analyze request"}</Btn>{busy==="extract"&&<BusyBar label="Reading between the lines"/>}{brief.points.length>0&&!props.stale&&busy===null&&<button className="ml-auto text-xs text-mute underline underline-offset-4" onClick={()=>setSourceEditor(false)}>Hide source editor</button>}</div>
+              </div>}
+            {brief.points.length>0&&rawText.trim()&&!props.stale&&(
+              <article className="source-sheet">
+                <div className="flex flex-wrap items-start justify-between gap-2 source-sheet-header">
+                  <div className="min-w-0"><p className="font-mono text-[10px] uppercase tracking-[.14em] text-mute">Document 01 · verbatim</p><h3 className="editorial-title mt-1 font-medium text-[30px] leading-tight">Original request.</h3><p className="mt-1 text-xs text-mute">{wordCount(rawText)} words <span aria-hidden> · </span> {clientMarks} linked quotes</p></div>
+                  {!editorOpen&&<button type="button" className="flex items-center gap-1.5 rounded-md border border-line px-3 py-2 text-xs font-semibold hover:bg-cream" onClick={()=>setSourceEditor(true)}><Pencil size={13}/> Edit source</button>}
+                </div>
+                <div className="source-sheet-text whitespace-pre-wrap break-words"><MarkedText text={rawText} points={brief.points} source="client" activePointId={activePointId} onHoverPoint={onHoverPoint} onSelectPoint={onSelectPoint}/></div>
+                <div className="source-sheet-footer">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-mute"><span className="flex items-center gap-1"><i className="size-2 rounded-full bg-[#729477]"/>Confirmed</span><span className="flex items-center gap-1"><i className="size-2 rounded-full bg-[#cf974b]"/>Needs decision</span>{negations>0&&<span>{negations} negation {negations===1?"flag":"flags"}</span>}</div>
+                  <ProviderStatus meta={sourceMeta}/>
+                </div>
+              </article>
+            )}
             {!rawText.trim() && !brief.points.length && (
               <div className="animate-pop-rot rounded-lg border border-line bg-cream p-5">
                 <div className="flex items-center justify-between"><p className="font-mono text-[10px] uppercase tracking-widest text-mute">01 / Capture</p><span className="animate-pop-rot grid size-10 place-items-center rounded-md bg-brand text-ink"><FileText size={22} strokeWidth={1.7}/></span></div>
@@ -366,12 +299,7 @@ export default function SourceColumn(props: SourceColumnProps) {
         ) : (
           <>
             {/* ---------------- reply loop ---------------- */}
-            <SectionHead
-              icon={<MessageSquareText size={18} strokeWidth={2.6} />}
-              title="Close the gaps"
-              right={`${openCount} open`}
-              tone="pink"
-            />
+            <div><p className="font-mono text-[10px] uppercase tracking-widest text-mute">Client clarification</p><h3 className="editorial-title mt-1 text-3xl">Close the gaps.</h3><p className="mt-1 text-xs text-mute">{openCount} open requirements · paste the client’s words verbatim.</p></div>
 
             {/* result banner sits at the top so it is never pushed out of view */}
             {replyMeta ? (
@@ -384,9 +312,7 @@ export default function SourceColumn(props: SourceColumnProps) {
                     {replyMeta.upgraded} upgraded · {replyMeta.added} added · {replyMeta.resolved}{" "}
                     resolved
                   </p>
-                  <p className="mt-1.5 text-[12px] font-semibold" title={replyMeta.note}>
-                    via {replyMeta.mode} · {replyMeta.model} — before → after is in the change log
-                  </p>
+                  <div className="mt-2"><ProviderStatus meta={replyMeta}/></div>
                 </div>
               ) : (
                 <div className="brut-sm animate-pop-rot rounded-xl border-dashed bg-yellow-tint px-4 py-3">
@@ -399,11 +325,7 @@ export default function SourceColumn(props: SourceColumnProps) {
               )
             ) : null}
 
-            {replyMeta?.note ? (
-              <p className="animate-pop-rot rounded-xl border border-dashed border-line bg-yellow-tint px-3.5 py-2.5 text-[13.5px] font-semibold">
-                💡 {replyMeta.note}
-              </p>
-            ) : null}
+            {replyMeta&&(replyMeta.upgraded+replyMeta.added+replyMeta.resolved)===0&&<ProviderStatus meta={replyMeta}/>}
 
             <div
               className={cn(
@@ -480,69 +402,16 @@ export default function SourceColumn(props: SourceColumnProps) {
               </div>
             ) : null}
 
-            {/* ---------------- rendered reply ---------------- */}
-            {replyText.trim() && replyMarks > 0 ? (
-              <div className="space-y-3">
-                <SectionHead
-                  icon={<Sparkles size={18} strokeWidth={2.6} />}
-                  title="Answers, highlighted"
-                  right={`${replyMarks} grounded`}
-                  tone="green"
-                />
-                <p className="brut-sm animate-pop-rot rounded-xl bg-cream px-5 py-4 text-[15px] font-normal leading-[1.9]">
-                  <MarkedText
-                    text={replyText}
-                    points={brief.points}
-                    source="reply"
-                    activePointId={activePointId}
-                    onHoverPoint={onHoverPoint}
-                    onSelectPoint={onSelectPoint}
-                  />
-                </p>
-              </div>
-            ) : null}
-
-            {/* ---------------- how it works ---------------- */}
-            <div className="brut-xs rounded-xl bg-lilac-tint px-4 py-3">
-              <p className="font-mono text-[12px] font-bold uppercase tracking-wide">How the loop works</p>
-              <ol className="mt-2.5 space-y-2 text-[14px] font-semibold leading-snug">
-                {[
-                  "The reply is parsed for verbatim statements only.",
-                  "Each statement is matched against the open questions.",
-                  "Matches re-ground the point against the reply and close the question.",
-                  "Anything you edited by hand is left untouched.",
-                ].map((t, i) => (
-                  <li key={t} className="flex items-start gap-2.5">
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-line bg-yellow font-mono text-[12px] font-bold">
-                      {i + 1}
-                    </span>
-                    <span className="pt-0.5">{t}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
+            {evidenceReply.trim()&&latestReplyMarks>0&&<article className="source-sheet">
+              <div className="source-sheet-header"><p className="font-mono text-[10px] uppercase tracking-widest text-mute">Last processed client reply</p><h3 className="editorial-title mt-1 text-[27px]">The answer.</h3><p className="mt-1 text-xs text-mute">{latestReplyMarks} linked quotes{latestReply?" · "+new Date(latestReply.createdAt).toLocaleDateString():""}</p></div>
+              <p className="source-sheet-text whitespace-pre-wrap break-words"><MarkedText text={evidenceReply} points={latestReplyPoints} source="reply" activePointId={activePointId} onHoverPoint={onHoverPoint} onSelectPoint={onSelectPoint}/></p>
+              <div className="source-sheet-footer text-xs text-mute">These highlights refer to the processed reply, never the current unsent draft.</div>
+            </article>}
+            <details className="text-xs text-mute"><summary className="cursor-pointer font-medium">How reply matching works</summary><p className="mt-2 leading-relaxed">Verbatim answers are checked against open questions. Matches update the source evidence; edited points are preserved. Ambiguous replies remain unresolved.</p></details>
           </>
         )}
       </div>
 
-      {/* footer tally */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-cream px-4 py-2.5 sm:px-5">
-        <Chip tone="green">
-          <Check size={11} strokeWidth={4} />
-          {confirmed} confirmed
-        </Chip>
-        <Chip tone="yellow" className="border-dashed">
-          {unclear} unclear
-        </Chip>
-        <Chip tone="pink" className="border-dotted">
-          {missing} missing
-        </Chip>
-        {negations > 0 ? (
-          <Chip tone="orange" title="Quotes containing negating language">
-            ⚠ {negations} negation
-          </Chip>
-        ) : null}
-      </div>
     </section>
   );
 }

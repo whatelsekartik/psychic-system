@@ -66,3 +66,9 @@ The studio cover and navigation use a stronger near-black/persimmon identity; wo
 The studio home shows a real inbox of outstanding questions; the first project offers a guided sample. Open **Review next** to focus on one decision at a time with its original quote(s), priority and reason. Draft actual client answers and explicitly prepare them in the existing Reply editor before running the AI loop; drafts do not confirm requirements, send messages or transmit automatically. Keyboard focus remains within the desk, and unprepared drafts prompt before discarding.
 
 After analysis, the source editor collapses to a compact summary while the full linked evidence remains visible. Select a highlighted quote to locate the exact requirement card, or reopen Edit source. Changed requests still require reanalysis. The evidence strip counts confirmed, unclear and missing source items; it is not an assertion of quote readiness.
+
+### Studio menu and source document
+
+The previous permanent rail is replaced by the native-dialog, split-panel editorial menu adapted from Algoground's navigation language. The compact top bar holds the project switcher, command palette and menu; large destinations and animated feature cards reveal the full workspace only on demand. The menu supports Escape, focus containment, mobile stacking and the existing motion preference.
+
+Brief review uses one cohesive two-column case file, with a single toolbar and evidence summary. The source is presented as an annotated original document rather than stacked notices. Provider status stays visible: local mode explicitly states that the key is absent, and fallback details remain expandable. Enable the same server-only Vercel key in Preview if previews should use Groq. Reply highlights only refer to the last processed reply, not an unsent draft; stale original evidence is hidden until reanalysis.

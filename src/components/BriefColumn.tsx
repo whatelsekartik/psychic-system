@@ -134,31 +134,26 @@ function PointCard({
   const downgraded = point.verification === "downgraded";
 
   return (
-    <article id={"brief-point-"+point.id}
+    <article id={"brief-point-"+point.id} data-active={active?"true":"false"}
       onMouseEnter={() => onHover(point.id)}
       onMouseLeave={() => onHover(null)}
       onClick={() => onSelect(point.id)}
       style={{ animationDelay: `${Math.min(index, 8) * 70}ms` }}
       className={cn(
-        "brut-sm card-focus lift animate-pop-rot relative cursor-pointer rounded-xl p-4",
+        "point-record card-focus animate-pop-rot relative cursor-pointer py-4 pr-2 pl-4",
         CARD_TONE[point.label],
-        active
-          ? "-translate-y-1  shadow-none"
-          : index % 2 === 0
-            ? ""
-            : "",
+        active && "point-active",
       )}
     >
       {/* meta row */}
       <div className="flex flex-wrap items-center gap-1.5">
         <Chip tone="white">
-          <span aria-hidden>{TYPE_EMOJI[point.type]}</span>
           {point.type}
         </Chip>
 
         {point.verification === "verified" ? (
           <Chip tone="white">
-            <ShieldCheck size={12} strokeWidth={3} /> source found
+            <ShieldCheck size={12} strokeWidth={2} /> Linked
           </Chip>
         ) : point.verification === "reviewed" ? (
           <Chip tone="blue">Operator reviewed</Chip>
@@ -221,34 +216,18 @@ function PointCard({
         onChange={(v) => onUpdate(point.id, { text: v, userEdited: true })}
       />
 
-      {/* verbatim quote */}
+      {/* Show the source wording only once when the statement is verbatim. */}
       {point.quote ? (
-        <div className={cn("mt-3 rounded-md border-l-2 border-line bg-cream px-3 py-2", downgraded && "border-dashed")}>
-          <p
-            className={cn(
-              "font-mono text-[12.5px] leading-[1.6]",
-              downgraded && "line-through decoration-red decoration-[3px]",
-            )}
-          >
-            “{point.quote}”
-          </p>
-          <p className="mt-1 font-mono text-[10.5px] font-bold uppercase tracking-wide text-mute">
-            {point.verification === "verified"
-              ? `found at chars ${point.quoteSpan?.start}–${point.quoteSpan?.end} · ${point.quoteSource} text`
-              : (point.verificationNote ?? "unverified")}
-          </p>
-          {point.verification==="verified"&&point.verificationNote&&<p className="mt-2 text-xs font-medium text-[#85532b]">{point.verificationNote}</p>}
+        <div className={cn("point-evidence mt-2",downgraded&&"text-blue")}>
+          {point.text.trim()!==point.quote.trim()&&<blockquote className={cn("border-l-2 border-line pl-3 text-sm leading-relaxed text-mute",downgraded&&"line-through")}>“{point.quote}”</blockquote>}
+          <p className="mt-1 flex items-center gap-1.5 text-[11px] text-mute"><ShieldCheck size={13} strokeWidth={1.8}/>{point.verification==="verified"?`Linked to ${point.quoteSource==="reply"?"client reply":"original request"} · chars ${point.quoteSpan?.start}–${point.quoteSpan?.end}`:point.verificationNote??"Not independently verified"}</p>
+          {point.verification==="verified"&&point.verificationNote&&point.verificationNote!==point.question?.reason&&<p className="mt-2 text-xs font-medium text-[#85532b]">{point.verificationNote}</p>}
         </div>
-      ) : point.verificationNote ? (
-        <p className="mt-3 rounded-lg border border-line bg-red px-3 py-1.5 font-mono text-[11.5px] font-bold uppercase">
-          {point.verificationNote}
-        </p>
-      ) : null}
+      ) : point.verificationNote ? <p className="mt-2 text-xs font-medium text-blue">{point.verificationNote}</p> : null}
 
       {/* the question to ask (speech bubble) */}
       {point.question && point.label !== "Confirmed" ? (
-        <div className="relative mt-4 flex gap-2.5 rounded-xl border border-line bg-white p-3">
-          <span className="absolute -top-[8px] left-7 size-3.5  border-l border-t border-line bg-white" />
+        <div className="point-question mt-3 flex gap-3 rounded-md bg-[#fff5eb] p-3">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand text-ink">
             <MessageCircle size={15} strokeWidth={2.8} />
           </span>
@@ -294,7 +273,7 @@ function Group({
 }) {
   const tone: Tone = style === "solid" ? "green" : style === "dash" ? "yellow" : "pink";
   return (
-    <div className="mt-7 first:mt-5">
+    <div className="mt-5 first:mt-2">
       <div className="flex items-center gap-3">
         <span
           className={cn(
@@ -331,7 +310,7 @@ function Group({
               : "No gaps recorded. 🎯"}
         </p>
       ) : (
-        <div className="mt-3.5 space-y-4">
+        <div className="mt-2 divide-y divide-line">
           {points.map((p, i) => (
             <PointCard
               key={p.id}
@@ -529,11 +508,12 @@ export default function BriefColumn({
   const visible = showAll ? ranked : ranked.slice(0, 5);
 
   return (
-    <section className="brut animate-slam-right flex flex-col overflow-hidden rounded-xl bg-white">
+    <section className="brief-review-pane min-w-0 flex flex-col bg-white">
+      <header className="case-pane-heading"><p className="font-mono text-[10px] uppercase tracking-[.16em] text-mute">02 / Decisions</p><h2 className="workspace-heading text-[22px]">Scope record<span className="text-brand">.</span></h2></header>
       <div
         role="tablist"
         aria-label="Brief panels"
-        className="grid shrink-0 min-w-0 grid-cols-2 gap-1 border-b border-line bg-cream p-2.5 md:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4"
+        className="case-tabs flex min-w-0 shrink-0 gap-1 overflow-x-auto border-b border-line px-3 sm:px-5"
       >
         <TabPill
           active={tab === "brief"}
@@ -543,7 +523,7 @@ export default function BriefColumn({
           tone="blue"
           controls="panel-brief"
         >
-          Brief Review
+          Requirements
         </TabPill>
         <TabPill
           active={tab === "conflicts"}
@@ -573,7 +553,7 @@ export default function BriefColumn({
           tone="yellow"
           controls="panel-brief"
         >
-          Top Questions
+          Questions
         </TabPill>
       </div>
 
@@ -581,17 +561,12 @@ export default function BriefColumn({
         id="panel-brief"
         role="tabpanel"
         aria-label={`${tab} panel`}
-        className="thin-scroll flex-1 p-4 sm:p-5"
+        className="flex-1 px-4 py-5 sm:px-6"
       >
         {/* ---------------- A. Brief review ---------------- */}
         {tab === "brief" ? (
           <>
-            <SectionHead
-              icon={<ClipboardCheck size={18} strokeWidth={2.6} />}
-              title="Brief review"
-              right={`${brief.points.length} points`}
-              tone="blue"
-            />
+            <div className="flex flex-wrap justify-between gap-2 pb-3"><p className="text-[13px] font-medium text-mute">Unresolved decisions first. Select a requirement to find its evidence.</p><p className="font-mono text-[11px] text-mute">{brief.points.length} items</p></div>
             {brief.points.length === 0 ? (
               <EmptyState
                 emoji="🫧"
@@ -600,7 +575,7 @@ export default function BriefColumn({
               />
             ) : (
               <>
-                <Group
+                {unclear.length>0&&<Group
                   label="Unclear"
                   hint="needs a decision"
                   style="dash"
@@ -609,8 +584,8 @@ export default function BriefColumn({
                   onHoverPoint={onHoverPoint}
                   onSelectPoint={onSelectPoint}
                   onUpdatePoint={onUpdatePoint}
-                />
-                <Group
+                />}
+                {missing.length>0&&<Group
                   label="Missing"
                   hint="not in the brief"
                   style="dot"
@@ -619,8 +594,8 @@ export default function BriefColumn({
                   onHoverPoint={onHoverPoint}
                   onSelectPoint={onSelectPoint}
                   onUpdatePoint={onUpdatePoint}
-                />
-                <Group
+                />}
+                {confirmed.length>0&&<Group
                   label="Confirmed"
                   hint="grounded in the source"
                   style="solid"
@@ -629,7 +604,7 @@ export default function BriefColumn({
                   onHoverPoint={onHoverPoint}
                   onSelectPoint={onSelectPoint}
                   onUpdatePoint={onUpdatePoint}
-                />
+                />}
               </>
             )}
           </>
