@@ -14,6 +14,7 @@ export interface ShortcutRow {
 }
 
 export const SHORTCUTS: ShortcutRow[] = [
+  { keys: ["⌘/Ctrl", "K"], action: "Go anywhere (command palette)" },
   { keys: ["A"], action: "Analyze the request" },
   { keys: ["R"], action: "Run the reply loop" },
   { keys: ["C"], action: "Copy the 5 top questions" },

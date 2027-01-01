@@ -19,7 +19,7 @@ import type {
   RankedQuestion,
   QuoteSpan,
 } from "./types";
-import { makeConflict } from "./types";
+import { makeConflict, makePoint } from "./types";
 
 /* ------------------------------------------------------------------ *
  * 1. Normalisation with an offset map
@@ -170,6 +170,7 @@ const NEGATION_TOKENS = [
   "stop",
   "prevent",
   "no longer",
+  "isn't", "aren't", "won't", "shouldn't", "mustn't", "doesn't",
 ];
 
 function wordBoundaryPattern(token: string): RegExp {
@@ -180,7 +181,10 @@ function wordBoundaryPattern(token: string): RegExp {
 /** True when the text contains negating language that flips the requirement. */
 export function hasNegationRisk(text: string): boolean {
   if (!text) return false;
-  const normalized = normalizeWithOffsetMap(text).normalized;
+  const normalized = normalizeWithOffsetMap(text).normalized
+    // Comparators and expressions of uncertainty are not polarity reversals.
+    .replace(/\b(?:no|not)\s+(?:more|less|fewer|later|earlier|greater|lower)\s+than\b/g," ")
+    .replace(/\bnot\s+(?:only|sure|certain|decided|yet decided|set|yet set|confirmed|yet confirmed)\b/g," ");
   return NEGATION_TOKENS.some((token) => wordBoundaryPattern(token).test(normalized));
 }
 
@@ -199,18 +203,62 @@ export function hasNegationRisk(text: string): boolean {
 /** Check category-specific completeness, not just whether a keyword exists. */
 export function concreteStatement(type: BriefPoint["type"], text: string): boolean {
   if (commercialRisk(type, text)) return false;
-  if (/\?|\b(?:maybe|perhaps|not sure|tbd|to be decided|not decided|not set|unsure|we.ll decide|will confirm|haven.t|hasn.t|not yet)\b/i.test(text)) return false;
+  if (/\?|\b(?:maybe|perhaps|might|may need|may have to|not sure|tbd|to be decided|not decided|not set|unsure|we.ll decide|will confirm|haven.t|hasn.t|not yet)\b/i.test(text)) return false;
   if (type === "budget") return /(?:[₹£$€]\s*\d|\b(?:INR|USD|GBP|EUR|Rs\.?)\s*\d|\b\d[\d,.]*\s*(?:k|lakh|crore|rupees|dollars|pounds|euros)\b)/i.test(text) && !/\b(?:no budget|budget unknown|budget not)\b/i.test(text);
   if (type === "date") return /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|\d+\s*(?:day|week|month)s?)\b|\b\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?\b/i.test(text);
   return text.trim().length >= 5;
 }
 
-function surroundingClause(raw: string, span: QuoteSpan): string {
-  const prefix = raw.slice(0, span.start);
-  const suffix = raw.slice(span.end);
-  const left = prefix.search(/[^.!?;\n]*$/);
-  const right = suffix.search(/[.!?;\n]/);
-  return raw.slice(left < 0 ? 0 : left, right < 0 ? raw.length : span.end + right + 1).trim();
+/** Stop at a sentence ending even if the verbatim quote already includes it.
+ * The old right-hand search accidentally consumed the entire next sentence. */
+function adjacentContext(raw:string,span:QuoteSpan) {
+  const prefix=raw.slice(0,span.start);
+  const suffix=raw.slice(span.end);
+  const quote=raw.slice(span.start,span.end);
+  const left=prefix.search(/[^.!?;\n]*$/);
+  const right=suffix.search(/[.!?;\n]/);
+  const before=prefix.slice(left<0?0:left);
+  const after=/[.!?;]\s*$/.test(quote)?"":suffix.slice(0,right<0?suffix.length:right+1);
+  return {before,quote,after,context:(before+quote+after).trim()};
+}
+function localNegationRisk(before:string,quote:string,after:string):boolean {
+  if(hasNegationRisk(quote))return true;
+  // Negation before a quote can govern it; reset after a distinct clause.
+  // Keep coordinated exclusions ("no blog or login") within their scope.
+  const nearest=before.split(/,|\b(?:but|however|whereas|while|and\s+(?:we|you|they|customers|users|allow|add|include|use|support|provide|need|want|build|create))\b/i).at(-1)??"";
+  if(hasNegationRisk(nearest.slice(-120)))return true;
+  // A following negative predicate can exclude the quoted subject, but
+  // "website without login" does not negate the existence of the website.
+  return /^\s*(?:(?:is|are|was|were|will be|should be|must be|shall be)\s+(?:not\b|excluded\b|unnecessary\b)|(?:isn't|aren't|won't|shouldn't|mustn't)\b|(?:is|are)\s+not\s+needed\b)/i.test(after);
+}
+
+const MAINTENANCE = /\b(?:maintain(?:s|ed|ing|ance)?|maintenance|post[- ]launch (?:support|updates?|ownership)|ongoing (?:support|updates?))\b/i;
+const UNDECIDED = /\b(?:might|maybe|perhaps|not sure|not decided|not yet decided|haven['’]?t decided|hasn['’]?t decided|to be decided|tbd|unsure|undecided|who (?:will|should|would|is going to))\b/i;
+/** The extractor sometimes describes explicitly mentioned uncertainty as
+ * Missing, which discards its source. Recover the actual maintenance clause.
+ * This only runs for original requests, not for reply matching. */
+export function recoverMentionedResponsibilities(rawText:string,points:BriefPoint[]):BriefPoint[]{
+  const clauses=rawText.split(/(?<=[.!?;])\s+|\n+/).map(s=>s.trim());
+  let out=[...points];
+  const maintenance=clauses.find(s=>MAINTENANCE.test(s)&&UNDECIDED.test(s));
+  if(maintenance){
+    const question={text:"Who will handle ongoing maintenance and updates after launch, and is support part of the quoted scope?",priority:1,reason:"The client explicitly left post-launch ownership undecided."};
+    const match=out.find(p=>p.type==="responsibility"&&MAINTENANCE.test(p.text+" "+(p.quote??"")+" "+(p.question?.text??"")));
+    const replacement=makePoint({id:match?.id??"grounded_maintenance",type:"responsibility",text:"Post-launch maintenance ownership",quote:maintenance,label:"Unclear",question});
+    out=match?out.map(p=>p.id===match.id?replacement:p):[...out,replacement];
+  }
+  // Preserve a stated client asset commitment even when a separate content
+  // writing decision is uncertain in the very same sentence.
+  const asset=rawText.match(/\b(?:we(?:['’]ll| will)|(?:the )?client (?:will|shall))\s+(?:provide|supply|send)\s+(?:the\s+)?(?:photos?|images?|assets|logo)\b/i);
+  if(asset && asset.index!==undefined){
+    const span={start:asset.index,end:asset.index+asset[0].length};
+    const {before,after}=adjacentContext(rawText,span);
+    if(!localNegationRisk(before,asset[0],after)&&!UNDECIDED.test(before)&&
+      !out.some(p=>p.label==="Confirmed"&&p.quote&&p.quote.toLowerCase().includes(asset[0].toLowerCase()))){
+      out.push(makePoint({id:"grounded_client_assets",type:"content",text:asset[0],quote:asset[0],label:"Confirmed"}));
+    }
+  }
+  return out;
 }
 
 export function verifyBrief(rawText: string, points: BriefPoint[]): BriefPoint[] {
@@ -223,15 +271,14 @@ export function verifyBrief(rawText: string, points: BriefPoint[]): BriefPoint[]
       question: point.question ?? { text: `Can you clarify or confirm: "${point.text}"?`, priority: 2, reason },
     });
     if (!span) return downgrade(point.quote ? "Downgraded: Quote not found in client text" : "Downgraded: No verbatim quote provided");
-    const context = surroundingClause(rawText, span);
-    const quote = rawText.slice(span.start, span.end);
-    const negationRisk = hasNegationRisk(context);
+    const {before,quote,after,context} = adjacentContext(rawText,span);
+    const negationRisk = localNegationRisk(before,quote,after);
     if ((negationRisk && !hasNegationRisk(quote)) || (negationRisk && !hasNegationRisk(point.text))) {
       return { ...downgrade("Negation in the source changes the meaning; review the full source sentence.", span), quote, negationRisk };
     }
-    const risk = commercialRisk(point.type, context);
+    const risk = commercialRisk(point.type, quote) ?? (point.type==="budget"||point.type==="date"?commercialRisk(point.type,context):null);
     if (risk && (point.label === "Confirmed" || point.label === "Unclear")) {
-      return { ...point, text: quote, label: "Unclear", quote, quoteSpan: span,
+      return { ...point, type: /\brevisions?\b/i.test(quote) && point.type==="feature" ? "constraint" : point.type, text: quote, label: "Unclear", quote, quoteSpan: span,
         verification: "verified", negationRisk, verificationNote: risk.reason,
         question: {text:risk.question,priority:1,reason:risk.reason} };
     }
@@ -255,7 +302,7 @@ export function verifyBrief(rawText: string, points: BriefPoint[]): BriefPoint[]
 // A visual style is compatible with complex functionality. Require an
 // explicit page-count restriction before suggesting an architecture trade-off.
 const SIMPLICITY: RegExp[] = [
-  /\b(?:just|only|exactly|maximum of|at most) (?:one|1|a single) (?:web )?page\b/,
+  /\b(?:just|only|exactly|maximum of|at most|no more than|not more than) (?:one|1|a single) (?:web )?page\b/,
   /\bsingle[-\s]?page (?:site|website|only)\b/,
   /\bone[-\s]page (?:site|website|only)\b/,
   /\b(?:no|without) (?:additional|separate|other|multiple) pages\b/,
@@ -266,7 +313,7 @@ export function commercialRisk(type: BriefPoint["type"], text: string): { questi
   if (type === "budget" && /\b(?:around|about|roughly|approximately|approx\.?|estimated|tentative|ballpark|ish|maybe|flexible)\b/i.test(t)) {
     return {question:"What is the approved budget or maximum spend, and what costs are included or excluded?",reason:"Indicative budget is not an agreed price or spending limit."};
   }
-  if (type === "constraint" && /\b(?:unlimited|unrestricted|as many as (?:needed|necessary)|until (?:we(?:'re| are)|the client is|you(?:'re| are)) (?:happy|satisfied))\b/i.test(t) && /\b(?:revision|revisions|changes|iterations|happy|satisfied)\b/i.test(t) && !/\b(?:no|not|without)\s+unlimited\b/i.test(t)) {
+  if ((type === "constraint" || type === "feature") && /\b(?:unlimited|unrestricted|as many as (?:needed|necessary)|until (?:we(?:'re| are)|the client is|you(?:'re| are)) (?:happy|satisfied))\b/i.test(t) && /\b(?:revision|revisions|changes|iterations|happy|satisfied)\b/i.test(t) && !/\b(?:no|not|without)\s+unlimited\b/i.test(t)) {
     return {question:"How many revision rounds are included, and how will additional changes be priced and approved?",reason:"Unbounded revisions leave effort and price open-ended."};
   }
   if (type === "date" && /\b(?:flexible|ideally|hopefully|tentative|target|would love|aim(?:ing)?|if possible|asap)\b/i.test(t) && !/\b(?:not flexible|non[- ]negotiable)\b/i.test(t)) {
@@ -375,13 +422,19 @@ export function detectHeuristicConflicts(
     );
   };
 
-  const simple = firstMatch(points, SIMPLICITY);
+  const simple = points.find(p=>p.quote&&p.quoteSpan&&p.verification==="verified"&&SIMPLICITY.some(re=>re.test(p.quote!.toLowerCase())));
+  const separatePages = points.find(p=>p.id!==simple?.id&&p.quote&&p.quoteSpan&&p.verification==="verified"&&!p.negationRisk&&
+    /\b(?:separate|additional|multiple|individual|dedicated) (?:[a-z]+ )?pages\b|\bpages? for each\b/i.test(p.quote));
   const commerce = firstMatch(points, COMMERCE);
   const account = firstMatch(points, ACCOUNT);
   const urgency = firstMatch(points, URGENCY);
   const pending = firstMatch(points, CONTENT_PENDING);
 
-  if (simple && commerce) {
+  if(simple&&separatePages){
+    push("scope_page_count",simple,separatePages,"Explicit page-count conflict",
+      "Which requirement takes priority: the one-page limit, or separate category/dashboard pages? Should the additional content use sections inside one page instead?");
+  }
+  if (simple && commerce && !separatePages) {
     push(
       "scope_commerce",
       simple,
@@ -393,7 +446,7 @@ export function detectHeuristicConflicts(
     );
   }
 
-  if (simple && account) {
+  if (simple && account && !separatePages) {
     push(
       "scope_account",
       simple,
@@ -418,6 +471,22 @@ export function detectHeuristicConflicts(
   }
 
   return out;
+}
+
+/** Both sides of a literal contradiction are stated requirements. Keep the
+ * conflict open without counting the same decision again as a point gap.
+ * Never auto-confirm a conditional or ungrounded statement. */
+export function clarifyExplicitPageConflict(rawText:string,points:BriefPoint[],conflicts:ConflictItem[]):BriefPoint[]{
+  const conflict=conflicts.find(c=>c.id.startsWith("hc_scope_page_count_")&&!c.resolved);
+  if(!conflict)return points;
+  return points.map(p=>{
+    if(p.label!=="Unclear"||p.verification!=="verified"||!p.quote||!p.quoteSpan||
+      (p.quote!==conflict.sideA.quote&&p.quote!==conflict.sideB.quote)||
+      !/\b(?:conflicts?|contradict\w*|clash\w*|priority)\b/i.test(p.question?.reason??""))return p;
+    const context=adjacentContext(rawText,p.quoteSpan).context;
+    if(UNDECIDED.test(context)||/\b(?:unless|if possible|ideally|prefer|would like|could)\b/i.test(context))return p;
+    return {...p,label:"Confirmed",text:p.quote,question:null,verificationNote:null};
+  });
 }
 
 /** Old heuristics treated visual minimalism as a page-count constraint.

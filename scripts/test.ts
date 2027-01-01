@@ -172,7 +172,7 @@ async function testGroq() {
 }
 testGroq().catch(error => { console.error(error); process.exitCode = 1; });
 
-import { detectHeuristicConflicts, commercialRisk, currentConflicts } from "../src/lib/engine";
+import { detectHeuristicConflicts, commercialRisk, currentConflicts, clarifyExplicitPageConflict, recoverMentionedResponsibilities, rankQuestions } from "../src/lib/engine";
 import { makeConflict } from "../src/lib/types";
 import { parseJsonObject } from "../src/lib/llm";
 import { challengeBrief as challengeSpecific, encodeResponse, responseInput } from "../src/lib/negotiation";
@@ -216,3 +216,58 @@ const encodedResponse=encodeResponse(parseResponse(JSON.stringify(response),pack
 assert.deepEqual(JSON.parse(responseInput("https://example.com/#response="+encodedResponse)),parseResponse(JSON.stringify(response),packet));
 assert.throws(()=>responseInput("https://example.com/#response=broken!"));
 console.log("Commercial-risk, conflict-resolution evidence, contextual challenge, robust JSON parsing and portable return-link regressions passed.");
+
+// Regression from the owner's live test: the provider's paraphrased points
+// must not be downgraded merely because the next sentence has a page limit.
+const messyCafe="Hey! We need a premium website for our café. Keep it minimal and elegant, with no more than one page. Customers need to browse the menu, reserve tables, order online and pay through checkout. We also need separate pages for each menu category and a customer dashboard. Our budget is around ₹30,000, including hosting and design. We'd love to launch by February 15, but we're flexible. Please allow unlimited revisions until we're happy. We'll provide the photos, but you might have to write the content. We haven't decided who will maintain the website after launch.";
+const fromProvider=[
+  makePoint({id:"site",type:"deliverable",text:"premium website for café",quote:"Hey! We need a premium website for our café.",label:"Confirmed"}),
+  makePoint({id:"style",type:"feature",text:"minimal and elegant design",quote:"Keep it minimal and elegant",label:"Confirmed"}),
+  makePoint({id:"limit",type:"constraint",text:"no more than one page",quote:"with no more than one page",label:"Unclear",question:{text:"Do you want one page or additional pages?",reason:"conflicts with other deliverables",priority:1}}),
+  makePoint({id:"booking",type:"deliverable",text:"Ordering and booking",quote:"Customers need to browse the menu, reserve tables, order online and pay through checkout",label:"Confirmed"}),
+  makePoint({id:"separate",type:"deliverable",text:"Separate category pages",quote:"We also need separate pages for each menu category and a customer dashboard",label:"Confirmed"}),
+  makePoint({id:"budget",type:"budget",text:"Around ₹30,000",quote:"Our budget is around ₹30,000, including hosting and design",label:"Confirmed"}),
+  makePoint({id:"deadline",type:"date",text:"February 15",quote:"We'd love to launch by February 15, but we're flexible",label:"Confirmed"}),
+  makePoint({id:"revisions",type:"feature",text:"Unlimited revisions until happy",quote:"Please allow unlimited revisions until we're happy",label:"Unclear",question:{text:"How many rounds?",reason:"Unlimited revisions is vague",priority:1}}),
+  makePoint({id:"content",type:"responsibility",text:"Studio writes content",quote:"you might have to write the content",label:"Unclear",question:{text:"Who writes content?",reason:"Ownership uncertain",priority:1}}),
+  makePoint({id:"maintain",type:"responsibility",text:"post-launch maintenance",label:"Missing",question:{text:"Who will maintain the website?",reason:"Owner unclear",priority:1}}),
+];
+const verifiedCafe=verifyBrief(messyCafe,recoverMentionedResponsibilities(messyCafe,fromProvider));
+const direct=detectHeuristicConflicts(messyCafe,verifiedCafe);
+assert.equal(direct.length,1,"Only the literal page-count contradiction is a conflict");
+assert.match(direct[0].id,/scope_page_count/);
+assert.match(direct[0].sideB.quote,/separate pages/);
+const normalizedCafe=clarifyExplicitPageConflict(messyCafe,verifiedCafe,direct);
+for(const id of ["site","style","limit","booking","separate"]){
+  const p=normalizedCafe.find(p=>p.id===id)!;
+  assert.equal(p.label,"Confirmed",id);assert.equal(p.negationRisk,false,id);assert.equal(p.verification,"verified",id);
+}
+for(const id of ["budget","deadline","revisions","content","maintain"]){
+  const p=normalizedCafe.find(p=>p.id===id)!;
+  assert.equal(p.label,"Unclear",id);assert.ok(p.quoteSpan,id);
+}
+assert.equal(normalizedCafe.find(p=>p.id==="revisions")!.type,"constraint");
+assert.match(normalizedCafe.find(p=>p.id==="revisions")!.question!.text,/priced/);
+assert.match(normalizedCafe.find(p=>p.id==="maintain")!.quote!,/haven't decided/);
+assert.ok(normalizedCafe.some(p=>p.type==="content"&&p.label==="Confirmed"&&p.quote==="We'll provide the photos"));
+assert.equal(rankQuestions(normalizedCafe,direct).length,6);
+assert.equal(quoteVerdict({points:normalizedCafe,conflicts:direct}).status,"Blocked");
+for (const [source,quote,text] of [
+  ["We do not need a blog.","a blog","Blog"],
+  ["Customer login is not required.","Customer login","Login"],
+  ["No blog or customer login.","customer login","Login"],
+  ["No login. Include a contact form.","Include a contact form.","Contact form"],
+  ["We need a website without login.","a website","Website"],
+  ["No login, but include checkout.","include checkout","Checkout"],
+] as const){
+  const point=verifyBrief(source,[makePoint({id:"polarity",type:"feature",quote,text,label:"Confirmed"})])[0];
+  const shouldNegate = source.startsWith("We do not")||source.startsWith("Customer login is not")||source.startsWith("No blog or");
+  assert.equal(point.label,shouldNegate?"Unclear":"Confirmed",source);assert.equal(point.negationRisk,shouldNegate,source);
+}
+const localCafe=verifyBrief(messyCafe,recoverMentionedResponsibilities(messyCafe,mockExtract(messyCafe)));
+assert.equal(localCafe.filter(p=>p.quote?.includes("haven't decided")).length,1);
+assert.ok(localCafe.some(p=>p.quote?.includes("haven't decided")&&p.label==="Unclear"&&p.type==="responsibility"));
+assert.equal(localCafe.filter(p=>p.quote?.includes("separate pages")).length,1);
+assert.ok(localCafe.some(p=>p.quote?.includes("Unlimited revisions")||p.quote?.includes("unlimited revisions")));
+assert.equal(detectHeuristicConflicts(messyCafe,localCafe).length,1);
+console.log("Live café regression: no false negation, one actual page conflict, grounded uncertainty, real negative exclusions, asset commitment and commercial blockers passed.");

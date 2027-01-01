@@ -5,7 +5,7 @@ import {
   Copy,
   Download,
   History,
-  Trash2, FileText, Plus, Command, MoreHorizontal, ChevronRight,
+  Trash2, FileText, Plus, MoreHorizontal, ChevronRight,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -576,8 +576,9 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
   /* ---------------- keyboard shortcuts ---------------- */
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if(e.defaultPrevented||deskIndex!==null||menuOpen)return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==="k") {e.preventDefault();setPalette(v=>!v);setQuery("");return;}
+      if(e.defaultPrevented||deskIndex!==null||newPoint)return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase()==="k") {e.preventDefault();setMenuOpen(false);setPalette(v=>!v);setQuery("");return;}
+      if(menuOpen)return;
       if (palette) {if(e.key==="Escape")setPalette(false);return;}
       const t = e.target as HTMLElement | null;
       const typing =
@@ -635,7 +636,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [analyze, runReply, copyQuestions, copyBrief, runTests, helpOpen, palette, deskIndex, menuOpen]);
+  }, [analyze, runReply, copyQuestions, copyBrief, runTests, helpOpen, palette, deskIndex, menuOpen, newPoint]);
 
   const subtitles:Record<StudioView,string> = {
     Overview:"A clear view of your project, what's agreed, and what needs attention.",
@@ -667,7 +668,6 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
           </div>
           <div className="studio-island-actions">
             <span className="studio-island-live" data-busy={!!busy} title={busy?"Processing":savedAt?"Saved locally":"Stored in this browser"}><span aria-hidden/>{busy?"Working":savedAt?"Saved":"Local"}</span>
-            <button title="Command palette" aria-label="Command palette" onClick={()=>{setPalette(true);setQuery("")}} className="studio-island-icon"><Command size={17}/></button>
             <button type="button" aria-label="Open menu" aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="studio-menu" onClick={()=>setMenuOpen(true)} className="studio-menu-trigger"><span>Menu</span><MorphGlyph name={menuOpen?"close":"menu"} size={19}/></button>
           </div>
         </nav>
@@ -867,7 +867,7 @@ function Workspace({project,projects,onProject,onCreate,onRename}:{project:Proje
 
         <footer className="mt-8 flex flex-wrap justify-between gap-2 border-t border-line py-4 text-[11px] text-mute"><span>Project data lives in this browser. AI calls use the configured provider; share only authorized material.</span><button onClick={()=>setMotion(v=>!v)} className="underline underline-offset-4 lg:hidden">Motion {motion?"on":"off"}</button></footer>
       </div></div>
-      {menuOpen&&<StudioMenu active={view} close={()=>setMenuOpen(false)} navigate={setView} onDecision={()=>setDeskIndex(0)} onSample={loadSample} onCommand={()=>{setPalette(true);setQuery("")}} onHelp={()=>setHelpOpen(true)} onMotion={()=>setMotion(v=>!v)} openCount={ranked.length} busy={busy!==null} stale={stale} motion={motion} mood={mood}/>}
+      {menuOpen&&<StudioMenu active={view} close={()=>setMenuOpen(false)} navigate={setView} onDecision={()=>setDeskIndex(0)} onSample={loadSample} onHelp={()=>setHelpOpen(true)} onMotion={()=>setMotion(v=>!v)} openCount={ranked.length} busy={busy!==null} stale={stale} motion={motion} mood={mood}/>}
       {deskIndex!==null&&<DecisionDesk key={deskIndex} brief={brief} ranked={ranked} initialIndex={deskIndex} onClose={closeDesk} onInspect={inspectDecision} onPrepareReply={prepareDeskReply} onCopyAll={copyQuestions}/>}
       {newPoint&&<div role="dialog" aria-modal="true" aria-label="Add requirement" className="glass-scrim fixed inset-0 z-[100] grid place-items-center p-4"><section className="glass-dialog brut w-full max-w-md rounded-2xl p-5"><h2 className="text-xl font-extrabold">Propose a scope item</h2><p className="text-xs text-mute">This starts as unclear until reviewed. It does not change a locked baseline.</p><GlassSelect className="my-3 w-full" label="Requirement type" value={manualType} onChange={v=>setManualType(PointTypeSchema.parse(v))} options={PointTypeSchema.options.map(t=>({value:t,label:t}))}/><textarea autoFocus className="w-full rounded-lg border border-line p-3" rows={4} value={manualText} onChange={e=>setManualText(e.target.value)} placeholder="What would be added or changed?"/><div className="mt-3 flex justify-end gap-2"><Btn onClick={()=>setNewPoint(false)}>Cancel</Btn><Btn tone="green" disabled={!manualText.trim()} onClick={()=>addManualPoint(manualText,manualType)}>Add proposal</Btn></div></section></div>}
       {palette&&<div role="dialog" aria-modal="true" aria-label="Command palette" className="glass-scrim fixed inset-0 z-[100] grid place-items-start p-4 pt-[15vh]" onClick={()=>setPalette(false)}><div className="glass-dialog brut w-full max-w-lg mx-auto rounded-2xl p-4" onClick={e=>e.stopPropagation()}><div className="flex items-center justify-between"><h2 className="font-extrabold">Go anywhere</h2><button onClick={()=>setPalette(false)} aria-label="Close command palette"><X size={18}/></button></div><input autoFocus value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search workspace…" className="mt-3 w-full rounded-lg border border-line px-3 py-2"/><div className="mt-2 space-y-1">{VIEWS.filter(v=>v.toLowerCase().includes(query.toLowerCase())).map(v=><button key={v} onClick={()=>{setView(v);setPalette(false)}} className="block w-full rounded-lg px-3 py-2 text-left font-bold hover:bg-yellow">{v}</button>)}</div></div></div>}

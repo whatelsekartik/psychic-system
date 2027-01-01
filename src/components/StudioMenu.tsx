@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { ArrowRight, X, FileText, ScanLine, Network, Users, Command, Sparkles } from "lucide-react";
+import { ArrowRight, X, FileText, ScanLine, Network, Users, Sparkles } from "lucide-react";
 import { MorphGlyph } from "./GlassControls";
 import { Wordmark, Mascot } from "./fx";
 import type { StudioView } from "./NegotiationStudio";
@@ -13,7 +13,6 @@ type Props = {
   navigate: (view: StudioView) => void;
   onDecision: () => void;
   onSample: () => void;
-  onCommand: () => void;
   onHelp: () => void;
   onMotion: () => void;
   openCount: number;
@@ -27,7 +26,7 @@ const views:StudioView[]=["Overview","Brief","Scope DNA","Negotiation","Client r
 
 /** Adapted from Kartik's Algoground SiteMenu: native modal, large route
  * directory, editorial feature cards, angled backdrop and staggered motion. */
-export default function StudioMenu({active,close,navigate,onDecision,onSample,onCommand,onHelp,onMotion,openCount,busy,stale,motion,mood}:Props) {
+export default function StudioMenu({active,close,navigate,onDecision,onSample,onHelp,onMotion,openCount,busy,stale,motion,mood}:Props) {
   const ref=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
     const dialog=ref.current;
@@ -49,7 +48,6 @@ export default function StudioMenu({active,close,navigate,onDecision,onSample,on
       <div className="br-menu-top"><span className="flex items-center gap-2"><span className="brand-mascot"><Mascot mood={mood} className="!size-9"/></span><span className="text-[19px]"><Wordmark/></span></span><ArrowRight className="ml-auto mr-4 hidden text-white/65 sm:block" size={19}/><button type="button" aria-label="Close menu" title="Close menu" onClick={close} autoFocus><X size={22} strokeWidth={1.7}/></button></div>
       <nav className="br-menu-routes" aria-label="Workspace sections">{views.map((view,i)=><button key={view} type="button" aria-current={active===view?"page":undefined} style={{animationDelay:`${70+i*35}ms`}} onClick={()=>route(view)}><span>{view}</span><MorphGlyph name={active===view?"diagonal":"arrow"}/></button>)}</nav>
       <div className="br-menu-more"><small>Workspace tools</small>
-        <button onClick={()=>{close();onCommand()}}><Command size={14}/> Quick actions <kbd>⌘ K</kbd></button>
         <button disabled={busy} onClick={()=>{close();onSample()}}><Sparkles size={14}/> Load bakery example</button>
         <button onClick={()=>{close();onHelp()}}>Keyboard shortcuts</button>
         <button aria-pressed={motion} onClick={onMotion}>Motion <span>{motion?"on":"off"}</span></button>

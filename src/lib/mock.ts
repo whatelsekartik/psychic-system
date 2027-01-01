@@ -152,7 +152,7 @@ const RULES: { type: BriefPoint["type"]; pattern: RegExp; text: (s: string) => s
   },
   {
     type: "responsibility",
-    pattern: /\b(?:final approval|sign[- ]off|feedback|project owner|responsible for)\b/,
+    pattern: /\b(?:final approval|sign[- ]off|feedback|project owner|responsible for|maintenance|maintain(?:s|ed|ing)?|post[- ]launch support)\b/,
     text: () => "Approval or ownership described",
   },
   {
@@ -166,6 +166,7 @@ export function heuristicExtract(rawText: string): BriefPoint[] {
   const sentences = rawText
     .split(/(?<=[.!?])\s+|\n+|;\s+/)
     .map((s) => s.trim())
+    .flatMap(s=>/\b(?:photos?|images?|assets|copy|content)\b/i.test(s)&&/,\s+but\s+/i.test(s)?s.split(/,\s+but\s+/i):[s])
     .filter((s) => s.length > 2);
 
   const points: BriefPoint[] = [];
@@ -176,12 +177,20 @@ export function heuristicExtract(rawText: string): BriefPoint[] {
   for (const sentence of sentences) {
     for (const rule of RULES) {
       if (!rule.pattern.test(sentence.toLowerCase())) continue;
+      // "Who will maintain the website after launch" is an ownership
+      // question, not an additional deliverable or delivery deadline.
+      if(/\b(?:maintain(?:s|ed|ing)?|maintenance|post[- ]launch support)\b/i.test(sentence)&&
+        /\b(?:who|decided|uncertain|unsure|tbd)\b/i.test(sentence)&&rule.type!=="responsibility")continue;
+      // A second generic feature card with the exact same dashboard/pages
+      // sentence adds no information to the deliverable already recorded.
+      if(rule.type==="feature"&&points.some(p=>p.type==="deliverable"&&p.quote===sentence)&&
+        /\b(?:separate|additional|individual|dedicated) pages\b/i.test(sentence))continue;
       const duplicate = points.some(
         (p) => p.type === rule.type && (p.quote ?? "").toLowerCase() === sentence.toLowerCase(),
       );
       if (duplicate) continue;
       index += 1;
-      const uncertain = /\b(maybe|perhaps|not sure|tbd|to be decided|unclear|later|whenever|somehow)\b/i.test(
+      const uncertain = /\b(maybe|perhaps|not sure|tbd|to be decided|unclear|later|whenever|somehow|might|not decided|undecided|haven.t decided)\b/i.test(
         sentence,
       );
       points.push(
