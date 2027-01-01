@@ -78,7 +78,7 @@ export async function POST(request: Request): Promise<Response> {
     `RAW CLIENT REQUEST:\n"""\n${rawText}\n"""\n\nReturn the JSON object now.`,
   );
 
-  if (completion) {
+  if (completion && "text" in completion) {
     const parsed = parseJsonObject(completion.text);
     const coerced = parsed ? coercePoints(parsed.points) : [];
     if (coerced.length > 0) {
@@ -89,7 +89,9 @@ export async function POST(request: Request): Promise<Response> {
       note = "Model returned unparseable output — served the deterministic extractor instead.";
     }
   } else {
-    note = hasModelKey()
+    note = completion && "failure" in completion
+      ? completion.failure + " — used deterministic processing."
+      : hasModelKey()
       ? "Configured AI provider unavailable — served the deterministic extractor."
       : "No model key configured — served the deterministic extractor.";
   }

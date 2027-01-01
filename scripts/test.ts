@@ -85,6 +85,7 @@ async function testGroq() {
   let calls = 0;
   let expectedModel = "openai/gpt-oss-20b";
   let providerStatus = 200;
+  let rejectStrict = false;
   try {
     for (const name of envNames) delete process.env[name];
     process.env.Groq_api_key = fakeKey;
@@ -95,14 +96,24 @@ async function testGroq() {
       assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer " + fakeKey);
       const payload = JSON.parse(String(init?.body));
       assert.equal(payload.model, expectedModel);
-      assert.deepEqual(payload.response_format, {type:"json_object"});
-      assert.equal(payload.max_completion_tokens, 4096);
+      if (payload.response_format.type === "json_schema") {
+        assert.equal(payload.response_format.json_schema.strict, true);
+        const schema = payload.response_format.json_schema.schema;
+        assert.deepEqual(schema.required, ["points"]);
+        assert.equal(schema.properties.points.items.additionalProperties, false);
+        if (rejectStrict) return Response.json({error:{message:fakeKey}}, {status:400});
+      } else {
+        assert.equal(rejectStrict,true,"Only retry with JSON mode after strict request rejection");
+        assert.deepEqual(payload.response_format,{type:"json_object"});
+      }
+      assert.equal(payload.max_completion_tokens, 3072);
+      assert.equal(payload.include_reasoning, false);
       assert.equal(payload.reasoning_effort, "low");
-      if (providerStatus !== 200) return new Response("provider failure", {status:providerStatus});
+      if (providerStatus !== 200) return new Response("private provider failure "+fakeKey, {status:providerStatus});
       const isReply = payload.messages[1].content.includes("CLIENT REPLY:");
       const point = isReply
-        ? {id:"budget",type:"budget",text:reply,label:"Confirmed",quote:reply}
-        : {id:"deliverable",type:"deliverable",text:"Landing page",label:"Confirmed",quote:source};
+        ? {id:"budget",type:"budget",text:reply,label:"Confirmed",quote:reply,question:null}
+        : {id:"deliverable",type:"deliverable",text:"Landing page",label:"Confirmed",quote:source,question:null};
       return Response.json({choices:[{message:{content:JSON.stringify({points:[point]})},finish_reason:"stop"}]});
     };
     const request = (path:string, body:unknown) => new Request("http://localhost/api/"+path, {
@@ -127,17 +138,29 @@ async function testGroq() {
     const canonical = await (await extract(request("extract",{rawText:source}))).json();
     assert.equal(canonical.mode,"groq");
     assert.equal(canonical.model,expectedModel);
+    rejectStrict = true;
+    const retried = await (await extract(request("extract",{rawText:source}))).json();
+    assert.equal(retried.mode,"groq");
+    assert.equal(calls,5,"Exactly one same-provider retry on strict schema rejection");
+    rejectStrict = false;
+    providerStatus = 401;
+    const auth = await (await extract(request("extract",{rawText:source}))).json();
+    assert.equal(auth.mode,"mock");
+    assert.match(auth.note,/HTTP 401: API key rejected/);
+    assert.ok(!JSON.stringify(auth).includes(fakeKey));
+    assert.equal(calls,6,"Authentication failures must not retry");
     providerStatus = 429;
     const fallback = await (await extract(request("extract",{rawText:source}))).json();
     assert.equal(fallback.mode,"mock");
-    assert.match(fallback.note,/provider unavailable/);
-    assert.equal(calls,4,"Groq failure must not send client text to another provider");
+    assert.match(fallback.note,/HTTP 429: rate limit or quota reached/);
+    assert.ok(!JSON.stringify(fallback).includes(fakeKey));
+    assert.equal(calls,7,"Groq failure must not send client text to another provider");
     delete process.env.GROQ_API_KEY;
     delete process.env.OPENAI_API_KEY;
     const noKey = await (await extract(request("extract",{rawText:source}))).json();
     assert.equal(noKey.mode,"mock");
     assert.match(noKey.note,/No model key configured/);
-    assert.equal(calls,4);
+    assert.equal(calls,7);
   } finally {
     globalThis.fetch = originalFetch;
     for (const [name,value] of saved) {
@@ -145,6 +168,6 @@ async function testGroq() {
       else process.env[name] = value;
     }
   }
-  console.log("Groq extraction, reply, exact environment name, override, failure and no-key tests passed.");
+  console.log("Groq extraction and reply, strict schema, same-provider retry, sanitized authentication and quota diagnostics, and no-key tests passed.");
 }
 testGroq().catch(error => { console.error(error); process.exitCode = 1; });
