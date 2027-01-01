@@ -37,3 +37,14 @@ npm run build
 ```
 
 CI runs tests, lint and build without DATABASE_URL or AI keys. The test suite covers original deterministic engine behavior, quote polarity, unresolved budgets, reply revisions, readiness, source IDs, scope baselines and basic request guarding.
+
+## Project negotiation workspace
+
+- **Overview:** switch between multiple browser-local projects, see quote risks, and navigate with the command palette (Cmd/Ctrl+K).
+- **Scope DNA:** draggable evidence-linked requirement graph. Dotted edges are heuristic relationship suggestions; solid edges are operator-confirmed dependencies. Change impact traverses only confirmed dependencies.
+- **Negotiation:** simulated client/developer objections and editable change orders. Approving an order records a local decision, then you may explicitly propose it in the brief; it never silently modifies the locked scope. Effort, price and timing are manual inputs.
+- **Client room:** generate a clarification or locked-version review. Share a small URL fragment or a JSON packet. The recipient answers one question at a time and returns a JSON response. Import it in the original project, then review the actual answer text. This supports cross-device exchange without a database, not automatic delivery, live synchronization, authenticated identity or legal signature. Links and files contain readable project information; share only with authorized recipients. No server stores the packet.
+- **Black box:** append-only local events, scope versions, replay/diff and downloadable project/audit records. Browser storage can be changed/deleted, so this is not a tamper-proof audit log.
+- **Delivery:** editable acceptance criteria, manual evidence notes and pass/fail decisions. Recording delivery requires a locked version, returned approval, no draft/review change orders, no unresolved scope changes, and evidence for every passed item. When a new version is locked, criteria are reset to pending for re-verification.
+
+Animations default on with a persistent toggle and reduced-motion support. The original source/brief experience remains under **Brief**.
