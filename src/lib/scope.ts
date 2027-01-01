@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { concreteStatement } from "./engine";
+import { commercialRisk, concreteStatement, currentConflicts } from "./engine";
 import { BriefSchema, type Brief, type BriefPoint } from "./types";
 
 export const SourceRecordSchema = z.object({
@@ -24,8 +24,10 @@ export function quoteVerdict(brief: Brief, stale = false) {
   for (const type of ["deliverable", "budget", "date", "responsibility"] as const) {
     if (!brief.points.some(p => p.type === type && p.label === "Confirmed" && concreteStatement(type, p.text) && !/\b(?:not specified|not stated|not supplied|unknown|missing)\b/i.test(p.text))) blocked.push(`Confirm ${type}`);
   }
-  if (brief.conflicts.some(c => !c.resolved)) blocked.push("Resolve open scope conflicts");
+  if (currentConflicts(brief.conflicts).some(c => !c.resolved)) blocked.push("Resolve open scope conflicts");
   for (const p of brief.points) {
+    const risk = commercialRisk(p.type,p.quote??p.text);
+    if (risk && p.verification !== "reviewed") {blocked.push(risk.reason + " " + risk.question);continue;}
     if (p.label !== "Confirmed" || !["verified", "reviewed"].includes(p.verification)) {
       (CORE_TYPES.has(p.type) ? blocked : review).push(p.text);
     }

@@ -22,12 +22,7 @@ export const SAMPLE_BAKERY_TEXT =
  * bakery-flavoured request.
  */
 export function looksLikeSample(text: string): boolean {
-  const low = text.toLowerCase();
-  return (
-    low.includes("modern website for our bakery") &&
-    low.includes("just one page") &&
-    low.includes("order and pay online")
-  );
+  return text.trim() === SAMPLE_BAKERY_TEXT;
 }
 
 /* ------------------------------------------------------------------ *
@@ -122,7 +117,7 @@ function bakeryPoints(): BriefPoint[] {
 const RULES: { type: BriefPoint["type"]; pattern: RegExp; text: (s: string) => string }[] = [
   {
     type: "deliverable",
-    pattern: /\b(?:website|web app|mobile app|landing page|dashboard|application|design|logo|shop|platform)\b/,
+    pattern: /\b(?:website|web app|mobile app|landing page|dashboard|application|logo design|shop|platform)\b/,
     text: () => "Deliverable mentioned",
   },
   {
@@ -132,12 +127,12 @@ const RULES: { type: BriefPoint["type"]; pattern: RegExp; text: (s: string) => s
   },
   {
     type: "date",
-    pattern: /(asap|by (mon|tues|wednes|thurs|fri|satur|sun)day|this week|next week|deadline|urgent|immediately|by the end of|within \d+ (days|weeks|months))/,
+    pattern: /(asap|by (mon|tues|wednes|thurs|fri|satur|sun)day|this week|next week|deadline|launch|delivery date|by (?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b|urgent|immediately|by the end of|within \d+ (days|weeks|months))/,
     text: () => "Timeline / deadline stated",
   },
   {
     type: "feature",
-    pattern: /(order|pay(ment|ing)?|checkout|cart|basket|purchase|booking|buy now)/,
+    pattern: /(order|pay(ment|ing)?|checkout|cart|basket|purchase|booking|reserv(?:e|ation)|buy now)/,
     text: () => "Commerce — ordering / payment flow",
   },
   {
@@ -147,7 +142,7 @@ const RULES: { type: BriefPoint["type"]; pattern: RegExp; text: (s: string) => s
   },
   {
     type: "feature",
-    pattern: /(contact form|newsletter|blog|gallery|shop|search|reviews|testimonials|map|opening hours|booking|chat|enquiry)/,
+    pattern: /(contact form|newsletter|blog|gallery|shop|search|reviews|testimonials|map|opening hours|booking|chat|enquiry|menu|catalog)/,
     text: () => "Additional feature requested",
   },
   {
@@ -156,8 +151,13 @@ const RULES: { type: BriefPoint["type"]; pattern: RegExp; text: (s: string) => s
     text: () => "Content / assets involved",
   },
   {
+    type: "responsibility",
+    pattern: /\b(?:final approval|sign[- ]off|feedback|project owner|responsible for)\b/,
+    text: () => "Approval or ownership described",
+  },
+  {
     type: "constraint",
-    pattern: /(simple|one page|minimal|responsive|mobile[- ]?first|must|only|without|no |don't|do not|avoid|limit)/,
+    pattern: /(simple|one page|minimal|responsive|mobile[- ]?first|must|only|without|no |don't|do not|avoid|limit|revision|iterations?)/,
     text: () => "Constraint on the build",
   },
 ];
@@ -200,9 +200,9 @@ export function heuristicExtract(rawText: string): BriefPoint[] {
             : null,
         }),
       );
-      if (points.length >= 12) break;
+      if (points.length >= 24) break;
     }
-    if (points.length >= 12) break;
+    if (points.length >= 24) break;
   }
 
   if (!budgetSeen) {

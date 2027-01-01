@@ -40,7 +40,7 @@ export function ShortcutsOverlay({ open, onClose }: { open: boolean; onClose: ()
 
   return (
     <div
-      className="fixed inset-0 z-[95] flex items-center justify-center bg-ink/70 p-4"
+      className="glass-scrim fixed inset-0 z-[95] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Keyboard shortcuts"
@@ -48,8 +48,8 @@ export function ShortcutsOverlay({ open, onClose }: { open: boolean; onClose: ()
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="brut shadow-lime animate-pop-rot w-full max-w-lg overflow-hidden rounded-[22px] bg-white">
-        <header className="flex items-center gap-3 border-b-[3px] border-ink bg-yellow px-4 py-2.5">
+      <div className="glass-dialog brut animate-pop-rot w-full max-w-lg overflow-hidden rounded-2xl">
+        <header className="flex items-center gap-3 border-b border-line bg-yellow px-4 py-2.5">
           <Keyboard size={18} strokeWidth={3} aria-hidden />
           <h2 className="font-display text-[15px] uppercase">Keyboard shortcuts</h2>
           <button
@@ -75,7 +75,7 @@ export function ShortcutsOverlay({ open, onClose }: { open: boolean; onClose: ()
           ))}
         </ul>
 
-        <footer className="flex items-center gap-3 border-t-[3px] border-ink bg-cream px-4 py-3">
+        <footer className="flex items-center gap-3 border-t border-line bg-cream px-4 py-3">
           <p className="text-[13.5px] font-semibold text-mute">
             Shortcuts pause while you&apos;re typing in a box.
           </p>

@@ -75,7 +75,7 @@ export function Ring({ pct, size = 56 }: { pct: number; size?: number }) {
  * ------------------------------------------------------------------ */
 export type Mood = "idle" | "busy" | "happy";
 
-export function Mascot({ mood }: { mood: Mood }) {
+export function Mascot({ mood, className }: { mood: Mood; className?: string }) {
   const ref = useRef<SVGSVGElement>(null);
   const [look, setLook] = useState({ x: 0, y: 0 });
 
@@ -110,6 +110,7 @@ export function Mascot({ mood }: { mood: Mood }) {
       className={cn(
         "size-[68px] shrink-0 overflow-visible hover:animate-wiggle",
         busy ? "animate-jelly-loop" : "animate-float-slow",
+        className,
       )}
       role="img"
       aria-label={busy ? "Mascot, thinking" : "Mascot"}
@@ -129,7 +130,7 @@ export function Mascot({ mood }: { mood: Mood }) {
         rx="20"
         stroke="#111"
         strokeWidth="3.5"
-        style={{ fill: "var(--color-yellow)" }}
+        style={{ fill: "var(--color-brand)" }}
       />
       {/* cheeks */}
       <circle cx="14" cy="47" r="3.6" style={{ fill: "var(--color-pink)" }} />
@@ -168,32 +169,10 @@ export function Mascot({ mood }: { mood: Mood }) {
  * Wordmark with hover letter-wave
  * ------------------------------------------------------------------ */
 export function Wordmark() {
-  const a = "BRIEF";
-  const b = "READY";
-  return (
-    <span
-      className="wordmark inline-flex items-center gap-2 font-display uppercase leading-none tracking-tight"
-      aria-label="BriefReady"
-    >
-      <span aria-hidden className="inline-flex">
-        {Array.from(a).map((ch, i) => (
-          <span key={i} className="wave-letter inline-block" style={{ "--i": i } as CSSProperties}>
-            {ch}
-          </span>
-        ))}
-      </span>
-      <span
-        aria-hidden
-        className="inline-flex -rotate-2 rounded-lg border-[3px] border-ink bg-blue px-2 py-1 text-white shadow-[3px_3px_0_0_var(--color-ink)]"
-      >
-        {Array.from(b).map((ch, i) => (
-          <span key={i} className="wave-letter inline-block" style={{ "--i": i + 5 } as CSSProperties}>
-            {ch}
-          </span>
-        ))}
-      </span>
-    </span>
-  );
+  return <span className="wordmark inline-flex items-baseline font-display font-extrabold leading-none tracking-[-.07em]" aria-label="BriefReady">
+      <span aria-hidden className="inline-flex">{Array.from("BRIEF").map((ch,i)=><span key={i} className="wave-letter inline-block" style={{"--i":i} as CSSProperties}>{ch}</span>)}</span>
+      <span aria-hidden className="inline-flex text-brand">{Array.from("READY.").map((ch,i)=><span key={i} className="wave-letter inline-block" style={{"--i":i+5} as CSSProperties}>{ch}</span>)}</span>
+    </span>;
 }
 
 /** Letters that ripple up and down forever. */
@@ -334,9 +313,9 @@ export function Backdrop() {
 /* ------------------------------------------------------------------ *
  * Full-screen confetti (flat, outlined pieces)
  * ------------------------------------------------------------------ */
-const CONFETTI_COLORS = ["blue", "yellow", "green", "pink", "orange", "lilac", "ink"] as const;
+const CONFETTI_COLORS = ["brand", "yellow", "green", "pink", "orange", "ink"] as const;
 
-const PIECES = Array.from({ length: 64 }, (_, i) => {
+const PIECES = Array.from({ length: 22 }, (_, i) => {
   const angle = (((i * 137.508) % 360) * Math.PI) / 180;
   const speed = 170 + ((i * 53) % 300);
   return {

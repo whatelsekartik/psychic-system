@@ -198,6 +198,7 @@ export function hasNegationRisk(text: string): boolean {
  */
 /** Check category-specific completeness, not just whether a keyword exists. */
 export function concreteStatement(type: BriefPoint["type"], text: string): boolean {
+  if (commercialRisk(type, text)) return false;
   if (/\?|\b(?:maybe|perhaps|not sure|tbd|to be decided|not decided|not set|unsure|we.ll decide|will confirm|haven.t|hasn.t|not yet)\b/i.test(text)) return false;
   if (type === "budget") return /(?:[₹£$€]\s*\d|\b(?:INR|USD|GBP|EUR|Rs\.?)\s*\d|\b\d[\d,.]*\s*(?:k|lakh|crore|rupees|dollars|pounds|euros)\b)/i.test(text) && !/\b(?:no budget|budget unknown|budget not)\b/i.test(text);
   if (type === "date") return /\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December|\d+\s*(?:day|week|month)s?)\b|\b\d{1,4}[-/]\d{1,2}(?:[-/]\d{1,4})?\b/i.test(text);
@@ -228,6 +229,12 @@ export function verifyBrief(rawText: string, points: BriefPoint[]): BriefPoint[]
     if ((negationRisk && !hasNegationRisk(quote)) || (negationRisk && !hasNegationRisk(point.text))) {
       return { ...downgrade("Negation in the source changes the meaning; review the full source sentence.", span), quote, negationRisk };
     }
+    const risk = commercialRisk(point.type, context);
+    if (risk && (point.label === "Confirmed" || point.label === "Unclear")) {
+      return { ...point, text: quote, label: "Unclear", quote, quoteSpan: span,
+        verification: "verified", negationRisk, verificationNote: risk.reason,
+        question: {text:risk.question,priority:1,reason:risk.reason} };
+    }
     if (point.label === "Confirmed" && !concreteStatement(point.type, quote)) {
       return { ...downgrade("The source exists, but does not specify a concrete answer.", span), quote, negationRisk };
     }
@@ -245,17 +252,30 @@ export function verifyBrief(rawText: string, points: BriefPoint[]): BriefPoint[]
  * 5. Heuristic conflict detection
  * ------------------------------------------------------------------ */
 
+// A visual style is compatible with complex functionality. Require an
+// explicit page-count restriction before suggesting an architecture trade-off.
 const SIMPLICITY: RegExp[] = [
-  /\bone page\b/,
-  /\bsingle[-\s]?page\b/,
-  /\bsimple\b/,
-  /\bminimal\b/,
-  /\bstraightforward\b/,
-  /\bkeep it clean\b/,
-  /\bno clutter\b/,
-  /\beasy to use\b/,
+  /\b(?:just|only|exactly|maximum of|at most) (?:one|1|a single) (?:web )?page\b/,
+  /\bsingle[-\s]?page (?:site|website|only)\b/,
+  /\bone[-\s]page (?:site|website|only)\b/,
+  /\b(?:no|without) (?:additional|separate|other|multiple) pages\b/,
 ];
 
+export function commercialRisk(type: BriefPoint["type"], text: string): { question: string; reason: string } | null {
+  const t=text.toLowerCase();
+  if (type === "budget" && /\b(?:around|about|roughly|approximately|approx\.?|estimated|tentative|ballpark|ish|maybe|flexible)\b/i.test(t)) {
+    return {question:"What is the approved budget or maximum spend, and what costs are included or excluded?",reason:"Indicative budget is not an agreed price or spending limit."};
+  }
+  if (type === "constraint" && /\b(?:unlimited|unrestricted|as many as (?:needed|necessary)|until (?:we(?:'re| are)|the client is|you(?:'re| are)) (?:happy|satisfied))\b/i.test(t) && /\b(?:revision|revisions|changes|iterations|happy|satisfied)\b/i.test(t) && !/\b(?:no|not|without)\s+unlimited\b/i.test(t)) {
+    return {question:"How many revision rounds are included, and how will additional changes be priced and approved?",reason:"Unbounded revisions leave effort and price open-ended."};
+  }
+  if (type === "date" && /\b(?:flexible|ideally|hopefully|tentative|target|would love|aim(?:ing)?|if possible|asap)\b/i.test(t) && !/\b(?:not flexible|non[- ]negotiable)\b/i.test(t)) {
+    return {question:"What is the committed launch date and latest acceptable delivery date?",reason:"A preferred date is not a committed deadline."};
+  }
+  return null;
+}
+
+// Keep a quote attached while requiring a commercial decision.
 const COMMERCE: RegExp[] = [
   /\border(s|ing|ed)?\b/,
   /\bpaid?\b/,
@@ -366,10 +386,10 @@ export function detectHeuristicConflicts(
       "scope_commerce",
       simple,
       commerce,
-      "Scope: simplicity vs. transactional depth",
+      "Architecture trade-off: explicit page limit vs. checkout",
       `They asked for "${simple.quote ?? simple.text}" and also for "${
         commerce.quote ?? commerce.text
-      }". Which takes priority — the single-page simplicity, or the ordering and payment flow (which normally needs a cart, checkout and confirmation screens)?`,
+      }". Can checkout and confirmations be embedded in the single page, or are additional screens allowed?`,
     );
   }
 
@@ -378,10 +398,10 @@ export function detectHeuristicConflicts(
       "scope_account",
       simple,
       account,
-      "Scope: simplicity vs. customer accounts",
+      "Architecture trade-off: explicit page limit vs. accounts",
       `"${simple.quote ?? simple.text}" sits alongside "${
         account.quote ?? account.text
-      }". Do accounts belong in this build, or can the flow work without a login?`,
+      }". Should accounts use embedded panels, or may they have separate screens?`,
     );
   }
 
@@ -390,7 +410,7 @@ export function detectHeuristicConflicts(
       "timeline_content",
       urgency,
       pending,
-      "Timeline: urgency vs. client-supplied assets",
+      "Schedule dependency: urgent launch and pending assets",
       `The work is needed ${urgency.quote ?? urgency.text} while "${
         pending.quote ?? pending.text
       }" is still outstanding. Do we launch on time with placeholder material, or hold for the real assets and move the date?`,
@@ -400,13 +420,21 @@ export function detectHeuristicConflicts(
   return out;
 }
 
+/** Old heuristics treated visual minimalism as a page-count constraint.
+ * Leave historical resolved decisions intact; drop only unsupported open
+ * engine-generated suggestions on migration/reply. */
+export function currentConflicts(conflicts: ConflictItem[]): ConflictItem[] {
+  return conflicts.filter(c => c.resolved || !/^hc_scope_(?:commerce|account)_/.test(c.id) ||
+    SIMPLICITY.some(re => re.test(c.sideA.quote.toLowerCase())));
+}
+
 /** Merge heuristic conflicts with any supplied ones, de-duplicating by id. */
 export function mergeConflicts(
   existing: ConflictItem[],
   detected: ConflictItem[],
 ): ConflictItem[] {
   const byId = new Map<string, ConflictItem>();
-  for (const c of existing) byId.set(c.id, c);
+  for (const c of currentConflicts(existing)) byId.set(c.id, c);
   for (const c of detected) if (!byId.has(c.id)) byId.set(c.id, c);
   return Array.from(byId.values());
 }
@@ -456,6 +484,7 @@ export function rankQuestions(
     } else if (point.label === "Unclear") {
       priority = ["deliverable", "date", "budget", "responsibility"].includes(point.type) ? 2 : STYLING_OR_URGENT.test(haystack) ? 3 : 4;
     }
+    if (commercialRisk(point.type, point.quote ?? point.text)) priority = 1;
     out.push({
       key: `point:${point.id}`,
       priority,

@@ -65,10 +65,11 @@ const RELATED = [
 
 export function suggestedLinks(points: BriefPoint[]): ScopeLink[] {
   const out: ScopeLink[] = [];
+  const root=points.find(p=>p.type==="deliverable");
   for (let i=0; i<points.length; i++) for (let j=i+1; j<points.length; j++) {
     const a=points[i], b=points[j];
     if (a.id===b.id) continue;
-    const reason = (a.type==="deliverable" && ["feature","constraint"].includes(b.type)) || (b.type==="deliverable" && ["feature","constraint"].includes(a.type))
+    const reason = (a.id===root?.id && ["feature","constraint"].includes(b.type)) || (b.id===root?.id && ["feature","constraint"].includes(a.type))
       ? "Deliverable / implementation relationship"
       : RELATED.some(re => re.test(a.text) && re.test(b.text)) ? "Shared topic — confirm dependency" : "";
     if (reason) out.push({from:a.id,to:b.id,reason,confirmed:false});
@@ -97,13 +98,28 @@ export function impactedPoints(request: string, points: BriefPoint[], links: Sco
 
 export function challengeBrief(brief: Brief) {
   const out: {side:"Client"|"Developer"; point:string; concern:string}[]=[];
+  const used=new Set<string>();
+  const ask=(side:"Client"|"Developer",point:string,concern:string)=>{if(!used.has(concern)){used.add(concern);out.push({side,point,concern})}};
+  for (const c of brief.conflicts.filter(c=>!c.resolved)) ask("Developer",c.summary,c.resolutionQuestion);
   for (const p of brief.points) {
-    if (p.label!=="Confirmed") out.push({side:"Developer",point:p.text,concern:p.question?.text ?? "What exact outcome and evidence would close this gap?"});
-    if (p.type==="feature" || p.type==="deliverable") out.push({side:"Client",point:p.text,concern:"How can I verify the result is complete and works in the intended environment?"});
+    if (p.label!=="Confirmed") ask("Developer",p.text,p.question?.text ?? "What exact outcome and evidence would close this gap?");
+    const t=p.text.toLowerCase();
+    if (p.type==="budget") ask("Developer",p.text,"Does the amount include tax, third-party fees, hosting renewals and post-launch support?");
+    else if (/\b(?:revision|revisions|iteration|iterations)\b/.test(t)) ask("Developer",p.text,"Which feedback counts as a revision versus a new feature, and who approves extra work?");
+    else if (/\b(?:checkout|payment|order|ordering|cart)\b/.test(t)) ask("Developer",p.text,"Which payment or ordering methods are in scope, and what happens when payment fails or an order is cancelled?");
+    else if (/\b(?:reservations?|reserve|bookings?|appointments?)\b/.test(t)) ask("Client",p.text,"How should availability, cancellations, no-shows and double bookings be handled?");
+    else if (/\b(?:admin|dashboard)\b/.test(t)) ask("Developer",p.text,"Which roles can access the dashboard, and which records can each role create, edit or export?");
+    else if (/\b(?:login|account|membership|auth|profile|loyalty)\b/.test(t)) ask("Developer",p.text,"What account data is required, how is access granted, and how are password recovery and deletion handled?");
+    else if (/\b(?:menu|catalog|catalogue|products?)\b/.test(t)) ask("Client",p.text,"Who maintains the items, prices and availability after launch, and is a search or filter needed?");
+    else if (p.type==="date") ask("Developer",p.text,"Which review and asset milestones must happen before the committed launch date?");
+    else if (p.type==="content") ask("Developer",p.text,"What file formats and usage rights are expected, and what happens if the assets arrive late?");
+    else if (/\b(?:premium|minimal|design|modern|brand|style)\b/.test(t)) ask("Client",p.text,"What examples, brand assets and design checkpoints define an acceptable visual outcome?");
+    else if (p.type==="responsibility") ask("Developer",p.text,"Who has final sign-off, and how quickly will consolidated feedback be returned?");
+    else if (p.type==="deliverable") ask("Client",p.text,"Which devices, browsers and environments must this deliverable support?");
+    else if (p.type==="feature") ask("Client",p.text,"What normal, empty and error states should be demonstrated to accept this feature?");
   }
-  for (const c of brief.conflicts.filter(c=>!c.resolved)) out.push({side:"Developer",point:c.summary,concern:c.resolutionQuestion});
-  if (brief.points.length) out.push({side:"Client",point:"Handover",concern:"Who owns the final assets, source files, access and post-launch support?"});
-  return out.slice(0,30);
+  if (brief.points.length) ask("Client","Handover","Who owns the final assets, source files, access and post-launch support?");
+  return out.slice(0,20);
 }
 
 export function createPacket(id:string, project:string, brief:Brief, baseline?:ScopeBaseline): ClientPacket {
@@ -123,16 +139,37 @@ export function parseResponse(raw: string, packet: ClientPacket): ClientResponse
   return response;
 }
 
-export function encodePacket(packet: ClientPacket): string {
-  const bytes=new TextEncoder().encode(JSON.stringify(packet));
-  let binary="";
+/** Portable return link is intentionally readable and unencrypted. No network
+ * request occurs when parsing a response; importing remains an explicit step. */
+export function encodeResponse(response: ClientResponse): string {
+  return encodePacketData(ClientResponseSchema.parse(response));
+}
+export function responseInput(raw: string): string {
+  const text=raw.trim();
+  if(text.startsWith("{"))return text;
+  let hash=text;
+  if(/^https?:\/\//i.test(text))hash=new URL(text).hash;
+  const encoded=hash.startsWith("#response=")?hash.slice(10):"";
+  if(!encoded||encoded.length>150000)throw Error("Paste a valid returned review link or response file.");
+  const parsed=ClientResponseSchema.parse(JSON.parse(decodePacketData(encoded)));
+  return JSON.stringify(parsed);
+}
+function encodePacketData(value:unknown):string {
+  const bytes=new TextEncoder().encode(JSON.stringify(value));let binary="";
   for(const byte of bytes)binary+=String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
+function decodePacketData(encoded:string):string {
+  const binary=atob(encoded.replace(/-/g,"+").replace(/_/g,"/"));
+  return new TextDecoder().decode(Uint8Array.from(binary,c=>c.charCodeAt(0)));
+}
+
+export function encodePacket(packet: ClientPacket): string {
+  return encodePacketData(packet);
+}
 export function decodePacket(encoded: string): ClientPacket {
   if(encoded.length>150_000) throw new Error("Review packet too large.");
-  const binary=atob(encoded.replace(/-/g,"+").replace(/_/g,"/"));
-  return ClientPacketSchema.parse(JSON.parse(new TextDecoder().decode(Uint8Array.from(binary,c=>c.charCodeAt(0)))));
+  return ClientPacketSchema.parse(JSON.parse(decodePacketData(encoded)));
 }
 
 export function deliveryGate(brief:Brief, baseline:ScopeBaseline|undefined, n:Negotiation) {

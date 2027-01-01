@@ -48,3 +48,27 @@ CI runs tests, lint and build without DATABASE_URL or AI keys. The test suite co
 - **Delivery:** editable acceptance criteria, manual evidence notes and pass/fail decisions. Recording delivery requires a locked version, returned approval, no draft/review change orders, no unresolved scope changes, and evidence for every passed item. When a new version is locked, criteria are reset to pending for re-verification.
 
 Animations default on with a persistent toggle and reduced-motion support. The original source/brief experience remains under **Brief**.
+
+## Editorial workspace
+
+The sidebar keeps project navigation in one place. Each section uses normal page scrolling, the quote-readiness summary stays compact, and brief exports/history are available on demand. Motion defaults on (subtle reveals, evidence highlights, feedback) with a preserved toggle and reduced-motion support.
+
+- Quote readiness distinguishes evidence from commercial agreement: approximate budgets, flexible deadlines and unbounded revisions require a specific decision. Visual minimalism alone never implies a one-page constraint. Explicit page-count trade-offs retain both source quotes.
+- Reply extraction can address the specific conflict ID. A decision is recorded only with a decisive, verbatim, topic-related client quote; ambiguous replies remain open. The decision shows its source and is added to the brief. Manual reopen/resolve decisions remain explicit local records.
+- Scope DNA groups deliverables, implementation, and commercial terms; links stay suggestions until confirmed. Argument Lab uses contextual, non-invented discussion prompts. It does not estimate costs or deadlines.
+- Client Room return links encode a response in the URL fragment. Opening or pasting one prefills the original workspace's review import; import is explicit and validated against the original packet. For large responses use a file. There is no live server sync, authenticated signature, or automatic send. Links/packets are readable, so share privately.
+- Existing project storage is compatible; unsupported legacy auto-generated open visual-style conflicts are removed from the working draft while resolved history and locked baselines remain intact. Previously auto-confirmed commercial risks are reopened for review. Export important records before clearing browser data.
+
+The studio cover and navigation use a stronger near-black/persimmon identity; working documents remain warm paper. The original pointer-responsive mascot, hovering letter-wave, page reveals and feedback animations are present without the previous full-screen ticker, distracting background stickers or hard-shadow stacks.
+
+### Decision desk and evidence reader
+
+The studio home shows a real inbox of outstanding questions; the first project offers a guided sample. Open **Review next** to focus on one decision at a time with its original quote(s), priority and reason. Draft actual client answers and explicitly prepare them in the existing Reply editor before running the AI loop; drafts do not confirm requirements, send messages or transmit automatically. Keyboard focus remains within the desk, and unprepared drafts prompt before discarding.
+
+After analysis, the source editor collapses to a compact summary while the full linked evidence remains visible. Select a highlighted quote to locate the exact requirement card, or reopen Edit source. Changed requests still require reanalysis. The evidence strip counts confirmed, unclear and missing source items; it is not an assertion of quote readiness.
+
+### Studio menu and source document
+
+The previous permanent rail is replaced by the native-dialog, split-panel editorial menu adapted from Algoground's navigation language. The compact top bar holds the project switcher, command palette and menu; large destinations and animated feature cards reveal the full workspace only on demand. The menu supports Escape, focus containment, mobile stacking and the existing motion preference.
+
+Brief review uses one cohesive two-column case file, with a single toolbar and evidence summary. The source is presented as an annotated original document rather than stacked notices. Provider status stays visible: local mode explicitly states that the key is absent, and fallback details remain expandable. Enable the same server-only Vercel key in Preview if previews should use Groq. Reply highlights only refer to the last processed reply, not an unsent draft; stale original evidence is hidden until reanalysis.
